@@ -13,7 +13,7 @@ namespace NghiLe
         private const int SceneHeight = 202;
         private const double Aspect = SceneWidth / (double)SceneHeight;
 
-        private enum Effect { Glints, Petals, Snow, Sparks }
+        private enum Effect { None, Petals, Snow, Sparks }
         private enum Finish { Matte, Lacquer, Brass }
 
         private static readonly Brush TrayShadow = Backlight("#AD120A13");
@@ -62,17 +62,17 @@ namespace NghiLe
             { HolidayTheme.NewYear, new Diorama("NewYear", BuildNewYear, "#354A76",
                 "#2B3657", "#647275DD", "#FFE1AF", Effect.Sparks) },
             { HolidayTheme.HungKings, new Diorama("HungKings", BuildHungKings, "#745032",
-                "#4F3728", "#60D7A457", "#FFE6A4", Effect.Glints) },
+                "#4F3728", "#60D7A457", "#FFE6A4", Effect.None) },
             { HolidayTheme.Reunification, new Diorama("Reunification", BuildReunification, "#4B6554",
-                "#384938", "#64C6BD87", "#FFE0A3", Effect.Glints) },
+                "#384938", "#64C6BD87", "#FFE0A3", Effect.None) },
             { HolidayTheme.LabourDay, new Diorama("LabourDay", BuildLabourDay, "#50516C",
-                "#35364B", "#649480C7", "#FFDA90", Effect.Glints) },
+                "#35364B", "#649480C7", "#FFDA90", Effect.None) },
             { HolidayTheme.NationalDay, new Diorama("NationalDay", BuildNationalDay, "#7D3A40",
-                "#532635", "#67DC7C5C", "#FFE38D", Effect.Sparks) },
+                "#532635", "#67DC7C5C", "#FFE38D", Effect.None) },
             { HolidayTheme.VietnamCultureDay, new Diorama("VietnamCultureDay", BuildCultureDay, "#43675D",
-                "#2D4846", "#63A1D6AC", "#F9D89F", Effect.Glints) },
+                "#2D4846", "#63A1D6AC", "#F9D89F", Effect.None) },
             { HolidayTheme.MidAutumn, new Diorama("MidAutumn", BuildMidAutumn, "#574569",
-                "#3C2C50", "#64AE87DB", "#FFDF9E", Effect.Glints) },
+                "#3C2C50", "#64AE87DB", "#FFDF9E", Effect.None) },
             { HolidayTheme.Christmas, new Diorama("Christmas", BuildChristmas, "#446657",
                 "#334943", "#6667A78F", "#F4FCFF", Effect.Snow) }
         };
@@ -90,10 +90,13 @@ namespace NghiLe
         }
 
         internal static bool Draw(DrawingContext context, HolidayTheme theme, Size size, bool horizontal,
-            bool compact, bool celebrating, bool apricot, Playback playback, double phase)
+            bool compact, bool celebrating, bool apricot, Playback playback, double phase, double entrance)
         {
             var scene = SceneFor(theme, apricot);
-            var image = playback == null ? scene.Image.Value : playback.Frame(theme, apricot, phase) ?? scene.Image.Value;
+            double modelPhase = phase;
+            if (theme == HolidayTheme.VietnamCultureDay)
+                modelPhase = Math.Min(1.0 / 3, entrance / 4);
+            var image = playback == null ? scene.Image.Value : playback.Frame(theme, apricot, modelPhase) ?? scene.Image.Value;
             if (image == null) return false;
 
             double top = horizontal ? 2 : celebrating ? 8 : 3;
@@ -107,23 +110,25 @@ namespace NghiLe
                 width * .462, height * .055);
             context.DrawImage(image, bounds);
 
-            if (playback != null) DrawMotion(context, scene, bounds, phase, celebrating);
+            if (playback != null && scene.Motion != Effect.None)
+                DrawMotion(context, scene, bounds, phase, horizontal || compact);
             return true;
         }
 
-        private static void DrawMotion(DrawingContext context, Diorama scene, Rect bounds, double phase, bool celebrating)
+        private static void DrawMotion(DrawingContext context, Diorama scene, Rect bounds, double phase, bool small)
         {
-            int count = celebrating ? 7 : 4;
+            int count = scene.Motion == Effect.Petals ? 2 : small ? 2 : 4;
             for (int index = 0; index < count; index++)
             {
-                double travel = (phase + index * .273) % 1;
+                double travel = scene.Motion == Effect.Petals ? HolidayScene.SpringPetalProgress(phase, index) :
+                    (phase + index * .273) % 1;
+                if (travel <= 0 || travel >= 1) continue;
                 double sway = .055 * Math.Sin((travel + index * .31) * Math.PI * 2);
-                double x = scene.Motion == Effect.Petals ? .71 + sway + (index % 3 - 1) * .089
+                double x = scene.Motion == Effect.Petals ? .72 + sway + index * .074 - travel * .15
                     : .15 + (index * .339 % .74) + sway;
                 double y;
                 switch (scene.Motion)
                 {
-                    case Effect.Glints: y = .43 + (index % 3) * .12; break;
                     case Effect.Sparks: y = .15 + (index % 3) * .14 - travel * .09; break;
                     default: y = .19 + travel * .65; break;
                 }

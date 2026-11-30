@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -46,6 +47,24 @@ namespace NghiLe
                     .Skip(1).Select(line => line.Split(',')).ToArray();
                 starts = records.Select(row => DateTime.ParseExact(row[0], "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray();
                 months = records.Select(row => new VietnameseLunarDate(1, int.Parse(row[1], CultureInfo.InvariantCulture), row[2] == "1")).ToArray();
+            }
+        }
+
+        internal static IEnumerable<DateTime> Occurrences(PersonalDate entry, DateTime from, DateTime until)
+        {
+            var first = from.Date < FirstMonth ? FirstMonth : from.Date;
+            var last = until.Date > LastMonth.AddMonths(1).AddDays(-1) ? LastMonth.AddMonths(1).AddDays(-1) : until.Date;
+            if (!PersonalDate.IsValidDay(entry.Month, entry.Day, true)) yield break;
+            for (int i = 0; i < starts.Length; i++)
+            {
+                if (months[i].Month != entry.Month) continue;
+                if (entry.LunarMonthMode == LunarMonthMode.Regular && months[i].Leap) continue;
+                if (entry.LunarMonthMode == LunarMonthMode.LeapOnly && !months[i].Leap) continue;
+                // The final stored month extends beyond the supported date range.
+                int length = i + 1 < starts.Length ? (starts[i + 1] - starts[i]).Days : 30;
+                if (entry.Day > length && entry.SkipShortLunarMonth) continue;
+                var date = starts[i].AddDays(Math.Min(entry.Day, length) - 1);
+                if (date >= first && date <= last) yield return date;
             }
         }
 

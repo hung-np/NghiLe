@@ -106,7 +106,7 @@ namespace NghiLe
             Oval(branchModel, "#899056", new Point3D(1.10, 1.57, .22), .115, .038, .032, 32);
             Oval(branchModel, "#78894E", new Point3D(1.90, 1.72, .23), .12, .040, .025, 35);
             var sway = Pivot(branchModel, new Vector3D(.25, .08, 1), trunk);
-            rig.Animate(phase => sway.Angle = 10 * Math.Sin(phase * 4 * Math.PI) + 2 * Math.Sin(phase * 6 * Math.PI));
+            rig.Animate(phase => sway.Angle = -11 * HolidayScene.SpringGust(phase));
             scene.Children.Add(branchModel);
         }
 

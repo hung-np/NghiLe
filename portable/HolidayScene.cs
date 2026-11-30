@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -9,7 +10,11 @@ namespace NghiLe
 {
     internal sealed partial class HolidayScene : FrameworkElement
     {
-        private const int FramesPerSecond = 12;
+        internal const int FramesPerSecond = 12;
+        internal const int BrowseFramesPerSecond = 60;
+        internal const int BrowseMilliseconds = 220;
+        internal const double HorizontalArtworkWidth = 124;
+        private const double WidgetArtworkScale = .94;
         private static readonly Lazy<ImageDrawing> NightSky = DeferImage(DrawNightSky);
         private static readonly Lazy<ImageDrawing> Skyline = DeferImage(DrawSkyline);
         private static readonly Lazy<ImageDrawing> BronzeDrum = DeferImage(DrawBronzeDrum);
@@ -33,10 +38,13 @@ namespace NghiLe
         private DispatcherTimer animation;
         private long animationStart;
         private readonly DrawingVisual artwork = new DrawingVisual();
+        private readonly DrawingVisual browseVisual = new DrawingVisual();
         private readonly HolidayDiorama.Playback modelPlayback = new HolidayDiorama.Playback();
         private readonly bool preview;
         private Size artworkSize = Size.Empty;
         private Transform placement = Transform.Identity;
+        private Transform artworkFit = Transform.Identity;
+        private RectangleGeometry artworkClip;
         private HolidayTheme? theme;
         private bool moving;
         private bool celebrating;
@@ -45,25 +53,30 @@ namespace NghiLe
         private bool compact;
         private bool pinsVisible;
         private bool horizontal;
+        private DrawingGroup browseTransition;
+        private long entranceStarted;
 
         internal HolidayScene(bool preview = false)
         {
             this.preview = preview;
             IsHitTestVisible = false;
             AddVisualChild(artwork);
+            AddVisualChild(browseVisual);
         }
 
-        protected override int VisualChildrenCount { get { return 1; } }
+        protected override int VisualChildrenCount { get { return 2; } }
 
         protected override Visual GetVisualChild(int index)
         {
-            if (index != 0) throw new ArgumentOutOfRangeException("index");
-            return artwork;
+            if (index == 0) return artwork;
+            if (index == 1) return browseVisual;
+            throw new ArgumentOutOfRangeException("index");
         }
 
         protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
         {
             base.OnRenderSizeChanged(sizeInfo);
+            ClearBrowseTransition();
             Redraw();
         }
 
@@ -73,6 +86,17 @@ namespace NghiLe
             if (artworkSize == size) return;
             artworkSize = size;
             horizontal = size.Width > size.Height;
+            var clip = new Rect(size);
+            if (horizontal && !preview) clip.Width = Math.Min(clip.Width, HorizontalArtworkWidth);
+            artworkClip = new RectangleGeometry(clip);
+            artworkClip.Freeze();
+            if (!preview)
+            {
+                double centerY = horizontal ? size.Height / 2 : Math.Min(40, size.Height / 2);
+                var fit = new ScaleTransform(WidgetArtworkScale, WidgetArtworkScale, clip.Width / 2, centerY);
+                fit.Freeze();
+                artworkFit = fit;
+            }
             double scale = horizontal ? .88 : .93;
             double x = horizontal ? 0 : (size.Width - 130 * scale) / 2;
             var transform = new MatrixTransform(scale, 0, 0, scale, x, horizontal ? 1 : 0);
@@ -84,6 +108,8 @@ namespace NghiLe
         {
             if (theme == value && apricotNewYear == apricot && use3D == model) return;
             theme = value;
+            ClearBrowseTransition();
+            entranceStarted = moving && HasSceneEntrance(value) ? Stopwatch.GetTimestamp() : 0;
             apricotNewYear = apricot;
             use3D = model;
             modelPlayback.Reset();
@@ -91,7 +117,99 @@ namespace NghiLe
         }
 
         internal bool IsAnimating { get { return moving && animation.IsEnabled; } }
+        internal bool IsBrowsing { get { return browseTransition != null; } }
         internal bool UsesApricot { get { return theme == HolidayTheme.LunarNewYear && apricotNewYear; } }
+
+        internal DrawingGroup CaptureBrowseArtwork()
+        {
+            if (!moving) return null;
+            return artwork.Drawing;
+        }
+
+        internal void PlayBrowseTransition(DrawingGroup previous, int direction)
+        {
+            if (!moving || previous == null || previous.Children.Count == 0) return;
+            var next = artwork.Drawing;
+            if (next == null) return;
+            ClearBrowseTransition();
+            double offset = 8 * Math.Sign(direction);
+            var outgoing = new DrawingGroup { Transform = new TranslateTransform() };
+            outgoing.Children.Add(previous);
+            var incoming = new DrawingGroup { Transform = new TranslateTransform(), Opacity = 0 };
+            incoming.Children.Add(next);
+            var transition = new DrawingGroup { ClipGeometry = artworkClip };
+            transition.Children.Add(outgoing);
+            transition.Children.Add(incoming);
+            browseTransition = transition;
+
+            using (var drawing = browseVisual.RenderOpen()) drawing.DrawDrawing(transition);
+            artwork.Opacity = 0;
+
+            var exitFade = BrowseAnimation(1, 0);
+            var enterFade = BrowseAnimation(0, 1);
+            enterFade.Completed += (s, e) =>
+            {
+                if (browseTransition == transition) ClearBrowseTransition();
+            };
+            outgoing.BeginAnimation(DrawingGroup.OpacityProperty, exitFade);
+            incoming.BeginAnimation(DrawingGroup.OpacityProperty, enterFade);
+            outgoing.Transform.BeginAnimation(TranslateTransform.YProperty, BrowseAnimation(0, -offset));
+            incoming.Transform.BeginAnimation(TranslateTransform.YProperty, BrowseAnimation(offset, 0));
+        }
+
+        private static DoubleAnimation BrowseAnimation(double from, double to)
+        {
+            var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(BrowseMilliseconds))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            Timeline.SetDesiredFrameRate(animation, BrowseFramesPerSecond);
+            return animation;
+        }
+
+        private void ClearBrowseTransition()
+        {
+            if (browseTransition == null) return;
+            browseTransition = null;
+            using (browseVisual.RenderOpen()) { }
+            artwork.Opacity = 1;
+        }
+
+        internal void PlayOccasionEntrance()
+        {
+            if (!moving) return;
+            entranceStarted = Stopwatch.GetTimestamp();
+            if (theme == HolidayTheme.LunarNewYear || theme == HolidayTheme.NewYear)
+            {
+                double openingPhase = theme == HolidayTheme.LunarNewYear ? .181 : .04;
+                animationStart = entranceStarted - (long)(openingPhase * CycleSeconds * Stopwatch.Frequency);
+            }
+            else animationStart = entranceStarted;
+            Redraw();
+        }
+
+        internal static double SpringGust(double phase)
+        {
+            if (phase >= .39) return 0;
+            double progress = phase / .39;
+            return Math.Sin(progress * Math.PI * 2) * Math.Sin(progress * Math.PI);
+        }
+
+        internal static double SpringPetalProgress(double phase, int petal)
+        {
+            return (phase - .185 - petal * .062) / .30;
+        }
+
+        private double EntranceSeconds
+        {
+            get { return entranceStarted == 0 ? double.PositiveInfinity :
+                (Stopwatch.GetTimestamp() - entranceStarted) / (double)Stopwatch.Frequency; }
+        }
+
+        private static bool HasSceneEntrance(HolidayTheme? value)
+        {
+            return value == HolidayTheme.VietnamCultureDay || value == HolidayTheme.PersonalDay;
+        }
 
         internal void SetCompact(bool value)
         {
@@ -111,6 +229,7 @@ namespace NghiLe
         {
             if (celebrating == value) return;
             celebrating = value;
+            if (!HasSceneEntrance(theme)) entranceStarted = 0;
             Redraw();
         }
 
@@ -127,12 +246,15 @@ namespace NghiLe
                     animation.Tick += AdvanceAnimation;
                 }
                 animationStart = Stopwatch.GetTimestamp();
+                if (HasSceneEntrance(theme)) entranceStarted = animationStart;
                 animation.Interval = FrameInterval;
                 animation.Start();
             }
             else
             {
                 animation.Stop();
+                ClearBrowseTransition();
+                entranceStarted = 0;
                 modelPlayback.Reset();
             }
             Redraw();
@@ -140,6 +262,7 @@ namespace NghiLe
 
         private void AdvanceAnimation(object sender, EventArgs args)
         {
+            if (browseTransition != null) return;
             long started = Stopwatch.GetTimestamp();
             Redraw();
             var drawTime = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - started) / (double)Stopwatch.Frequency);
@@ -151,12 +274,19 @@ namespace NghiLe
         {
             if (RenderSize.Width <= 0 || RenderSize.Height <= 0) return;
             using (var drawing = artwork.RenderOpen())
-                if (theme.HasValue) RenderArtwork(drawing);
+            {
+                if (!theme.HasValue) return;
+                UpdatePlacement();
+                drawing.PushClip(artworkClip);
+                drawing.PushTransform(artworkFit);
+                RenderArtwork(drawing);
+                drawing.Pop();
+                drawing.Pop();
+            }
         }
 
         private void RenderArtwork(DrawingContext drawing)
         {
-            UpdatePlacement();
             double phase = moving
                 ? (Stopwatch.GetTimestamp() - animationStart) % (CycleSeconds * Stopwatch.Frequency) /
                     (double)(CycleSeconds * Stopwatch.Frequency)
@@ -166,9 +296,10 @@ namespace NghiLe
                 DrawPersonalArtwork(drawing, theme == HolidayTheme.Birthday, phase);
                 return;
             }
+            double entrance = EntranceSeconds;
             if (use3D && HolidayDiorama.Supports(theme) &&
                 HolidayDiorama.Draw(drawing, theme.Value, RenderSize, horizontal, compact, celebrating,
-                    apricotNewYear, moving ? modelPlayback : null, phase)) return;
+                    apricotNewYear, moving ? modelPlayback : null, phase, entrance)) return;
             drawing.PushTransform(placement);
             if (theme == HolidayTheme.NewYear)
             {
@@ -181,11 +312,20 @@ namespace NghiLe
                         drawing.DrawDrawing(bursts[i]);
                         continue;
                     }
-                    double elapsed = ((phase + 1 - i / (double)bursts.Length) % 1) * 8;
-                    if (elapsed >= 3.7) continue;
-                    double expansion = Math.Min(1, elapsed / 1.35);
+                    double offset = i < 2 ? .04 + i * .14 : .54 + (i - 2) * .18;
+                    double elapsed = ((phase + 1 - offset) % 1) * CycleSeconds;
+                    if (elapsed >= 2.1) continue;
+                    if (elapsed < .42)
+                    {
+                        var center = BurstCenters[i];
+                        double tip = center.Y + (1 - elapsed / .42) * 18;
+                        drawing.DrawEllipse(GoldSpark, null, new Point(center.X, tip), .7, 2.2);
+                        continue;
+                    }
+                    elapsed -= .42;
+                    double expansion = Math.Min(1, elapsed / .65);
                     double size = 1.10 - .93 * Math.Pow(1 - expansion, 2);
-                    double opacity = Math.Min(1, elapsed / .5) * Math.Min(1, (3.7 - elapsed) / 1.9);
+                    double opacity = Math.Min(1, elapsed / .17) * Math.Min(1, (1.68 - elapsed) / 1.15);
                     drawing.PushOpacity(opacity);
                     drawing.PushTransform(new ScaleTransform(size, size, BurstCenters[i].X, BurstCenters[i].Y));
                     drawing.DrawDrawing(bursts[i]);
@@ -324,15 +464,6 @@ namespace NghiLe
         private static void DrawDrumMotion(DrawingContext drawing, double phase)
         {
             if (phase < .76) DrawDrumShine(drawing, phase / .76);
-            double angle = phase * 2 * Math.PI;
-            for (int i = 0; i < 5; i++)
-            {
-                double radius = 1.5 - i * .21;
-                var point = Polar(DrumCenter, 21, angle - i * .13);
-                drawing.PushOpacity(1 - i * .18);
-                drawing.DrawEllipse(GoldSpark, null, point, radius, radius);
-                drawing.Pop();
-            }
         }
 
         private static void DrawDrumFace(DrawingContext drawing, Point center)

@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -8,10 +10,70 @@ namespace NghiLe
 {
     internal class PanelPage : Grid
     {
+        private static readonly ConditionalWeakTable<DependencyObject, SolidColorBrush> LiveColors =
+            new ConditionalWeakTable<DependencyObject, SolidColorBrush>();
+
         internal static ResourceDictionary LoadTheme()
         {
             using (var stream = typeof(PanelPage).Assembly.GetManifestResourceStream("NghiLe.PanelTheme"))
                 return (ResourceDictionary)XamlReader.Load(stream);
+        }
+
+        internal static void ApplyPalette(ResourceDictionary theme, Color light, Color middle, Color dark, Color ink, Color accent)
+        {
+            // Keep the brush instances used by code-built controls so open pages repaint in place.
+            SetColor(theme, "PanelCanvas", dark);
+            SetColor(theme, "PanelInk", ink);
+            SetColor(theme, "PanelMuted", Blend(dark, ink, .75));
+            SetColor(theme, "PanelLine", Blend(dark, accent, .57));
+            SetColor(theme, "PanelDivider", Blend(dark, accent, .24));
+            SetColor(theme, "PanelField", Blend(dark, middle, .65));
+            SetColor(theme, "PanelHot", Blend(dark, light, .58));
+            SetColor(theme, "PanelSelected", Blend(dark, light, .82));
+            SetColor(theme, "PanelGold", accent);
+            SetColor(theme, "PanelOnGold", dark);
+            SetColor(theme, "PanelDatePaper", Blend(accent, Colors.White, .27));
+
+            var header = (LinearGradientBrush)theme["PanelCalendar"];
+            if (header.IsFrozen) header = header.Clone();
+            SetLiveColor(header.GradientStops[0], GradientStop.ColorProperty, Blend(dark, middle, .55));
+            SetLiveColor(header.GradientStops[1], GradientStop.ColorProperty, middle);
+            SetLiveColor(header.GradientStops[2], GradientStop.ColorProperty, light);
+            if (!ReferenceEquals(theme["PanelCalendar"], header)) theme["PanelCalendar"] = header;
+        }
+
+        private static void SetColor(ResourceDictionary theme, string key, Color color)
+        {
+            var brush = (SolidColorBrush)theme[key];
+            if (brush.IsFrozen) brush = new SolidColorBrush();
+            SetLiveColor(brush, SolidColorBrush.ColorProperty, color);
+            if (!ReferenceEquals(theme[key], brush)) theme[key] = brush;
+        }
+
+        // The binding prevents WPF from freezing a displayed brush. Keep its source alive with the brush.
+        private static void SetLiveColor(DependencyObject target, DependencyProperty property, Color color)
+        {
+            SolidColorBrush source;
+            if (LiveColors.TryGetValue(target, out source))
+            {
+                source.Color = color;
+                return;
+            }
+
+            source = new SolidColorBrush(color);
+            LiveColors.Add(target, source);
+            BindingOperations.SetBinding(target, property, new Binding("Color")
+            {
+                Source = source, Mode = BindingMode.OneWay
+            });
+        }
+
+        private static Color Blend(Color from, Color to, double amount)
+        {
+            return Color.FromRgb(
+                (byte)System.Math.Round(from.R + (to.R - from.R) * amount),
+                (byte)System.Math.Round(from.G + (to.G - from.G) * amount),
+                (byte)System.Math.Round(from.B + (to.B - from.B) * amount));
         }
 
         internal PanelPage(string title, ResourceDictionary theme)

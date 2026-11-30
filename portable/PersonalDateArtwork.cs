@@ -42,34 +42,45 @@ namespace NghiLe
                 drawing.DrawEllipse(CandleGlow, null, flame, art.Width * .34, art.Height * .53);
                 drawing.Pop();
                 drawing.DrawImage(BirthdayParty.Value, art);
+                drawing.PushOpacity(.42 * pulse);
+                drawing.DrawEllipse(CandleGlow, null, new Point(flame.X, flame.Y + art.Height * .29),
+                    art.Width * .20, art.Height * .20);
+                drawing.Pop();
                 drawing.PushOpacity(.38 * pulse);
                 drawing.DrawEllipse(CandleGlow, null, flame, art.Width * .09, art.Height * .19);
                 drawing.Pop();
             }
             else
             {
+                double reveal = Math.Min(1, EntranceSeconds / .78);
+                double edge = art.Width * (.12 + .88 * reveal);
+                drawing.PushClip(new RectangleGeometry(new Rect(art.X + (art.Width - edge) / 2, art.Y, edge, art.Height)));
                 drawing.PushTransform(new TranslateTransform(x, y));
                 drawing.PushTransform(new ScaleTransform(width / 166, width / 166));
                 drawing.DrawDrawing(SpecialDayGarland.Value);
                 drawing.Pop();
                 drawing.Pop();
+                drawing.Pop();
             }
 
-            if (moving) DrawPartyConfetti(drawing, art, phase);
-            if (!wideWidget && !preview) DrawPartyStars(drawing, art, phase);
+            double partyTime = EntranceSeconds;
+            if (birthday && moving && partyTime < 1.75)
+                DrawPartyConfetti(drawing, art, partyTime, wideWidget || compact);
         }
 
-        private void DrawPartyConfetti(DrawingContext drawing, Rect art, double phase)
+        private static void DrawPartyConfetti(DrawingContext drawing, Rect art, double elapsed, bool small)
         {
-            int count = celebrating || preview ? 12 : 7;
+            int count = small ? 8 : 14;
+            drawing.PushClip(new RectangleGeometry(art));
             for (int i = 0; i < count; i++)
             {
-                double progress = (phase * (i % 3 == 0 ? 2 : 1) + i * .618) % 1;
-                double opacity = .77 * Math.Sin(progress * Math.PI);
-                double side = i % 2 == 0 ? .11 : .89;
-                double drift = .10 * Math.Sin((progress + i * .27) * Math.PI * 2);
-                var point = new Point(art.X + art.Width * (side + drift),
-                    art.Y + art.Height * (.12 + progress * .94));
+                double progress = (elapsed - .30 - i % 5 * .052) / 1.14;
+                if (progress <= 0 || progress >= 1) continue;
+                double opacity = .88 * Math.Min(1, progress * 11) * Math.Min(1, (1 - progress) * 3);
+                double drift = progress * (.18 + i % 5 * .065);
+                double position = i % 2 == 0 ? .07 + drift : .93 - drift;
+                var point = new Point(art.X + art.Width * position,
+                    art.Y + art.Height * (.59 - progress * (1.65 + i % 4 * .11) + 2.04 * progress * progress));
                 var brush = i % 3 == 0 ? GoldSpark : i % 3 == 1 ? PartyPink : PartyLilac;
                 drawing.PushOpacity(opacity);
                 drawing.PushTransform(new RotateTransform(i * 34 + progress * 180, point.X, point.Y));
@@ -77,20 +88,7 @@ namespace NghiLe
                 drawing.Pop();
                 drawing.Pop();
             }
-        }
-
-        private void DrawPartyStars(DrawingContext drawing, Rect art, double phase)
-        {
-            int count = celebrating ? 4 : 2;
-            for (int i = 0; i < count; i++)
-            {
-                double x = i % 2 == 0 ? art.Left + 12 + i * 3 : art.Right - 13 - i * 3;
-                double y = art.Bottom + (celebrating ? 11 + i * 29 : 26 + i * 10);
-                double opacity = moving ? .66 + .29 * Math.Cos(phase * 4 * Math.PI + i * 1.7) : .72;
-                drawing.PushOpacity(opacity);
-                DrawStar(drawing, new Point(x, y), i % 2 == 0 ? 2.9 : 2, i % 2 == 0 ? GoldSpark : PartyPink, null);
-                drawing.Pop();
-            }
+            drawing.Pop();
         }
 
         private static void DrawSpecialDayGarland(DrawingContext drawing)

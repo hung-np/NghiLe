@@ -26,8 +26,8 @@ namespace NghiLe
             Box(scene, "#6B7EAC", new Point3D(0, .268, .36), 3.18, .068, .13);
             Tube(scene, "#BFCFFF", new Point3D(0, 1.16, -.1), new Point3D(0, 1.37, -.1), .021, .012);
             Burst(rig, new Point3D(-1.15, 1.49, -.37), .56, "#FBD28E", "#FFF1BD", .04);
-            Burst(rig, new Point3D(.77, 1.62, -.39), .53, "#A1BBFA", "#EBDAFF", .43);
-            Burst(rig, new Point3D(1.52, 1.27, -.12), .25, "#E6A7C3", "#FFE4E5", .68);
+            Burst(rig, new Point3D(.77, 1.62, -.39), .53, "#A1BBFA", "#EBDAFF", .18);
+            Burst(rig, new Point3D(1.52, 1.27, -.12), .25, "#E6A7C3", "#FFE4E5", .62);
         }
 
         private static void Burst(Rig rig, Point3D center, double size, string ray, string tip, double offset)
@@ -36,12 +36,27 @@ namespace NghiLe
             Firework(burst, center, size, ray, tip);
             var grow = new ScaleTransform3D(1, 1, 1, center.X, center.Y, center.Z);
             burst.Transform = grow;
+            var trail = new Model3DGroup();
+            Oval(trail, tip, center, .024, .12, .022, 0);
+            var lift = new TranslateTransform3D();
+            var trailSize = new ScaleTransform3D(1, 1, 1, center.X, center.Y, center.Z);
+            var trajectory = new Transform3DGroup();
+            trajectory.Children.Add(trailSize);
+            trajectory.Children.Add(lift);
+            trail.Transform = trajectory;
             rig.Animate(phase =>
             {
-                var beat = Math.Sin((phase * 2 + offset) * 2 * Math.PI) * .5 + .5;
-                grow.ScaleX = grow.ScaleY = grow.ScaleZ = .40 + .66 * Math.Pow(beat, .72);
+                double elapsed = ((phase + 1 - offset) % 1) * 8;
+                double expansion = Math.Max(0, Math.Min(1, (elapsed - .42) / .65));
+                double progress = Math.Max(0, Math.Min(1, (elapsed - 1.03) / .80));
+                grow.ScaleX = grow.ScaleY = grow.ScaleZ =
+                    Math.Max(.001, (1 - Math.Pow(1 - expansion, 2)) * (1 - progress * progress));
+                double trailProgress = Math.Min(1, elapsed / .42);
+                trailSize.ScaleX = trailSize.ScaleY = trailSize.ScaleZ = Math.Max(.001, 1 - trailProgress);
+                lift.OffsetY = -.64 * (1 - trailProgress);
             });
             rig.Model.Children.Add(burst);
+            rig.Model.Children.Add(trail);
         }
 
         private static void Firework(Model3DGroup scene, Point3D center, double size, string ray, string tip)
@@ -76,9 +91,10 @@ namespace NghiLe
             var turn = new AxisAngleRotation3D(new Vector3D(0, 1, 0), 0);
             tilt.Children.Add(new RotateTransform3D(turn, new Point3D(0, .4, 0)));
             tilt.Children.Add(new TranslateTransform3D(-.43, 1.06, -.11));
-            rig.Animate(phase => turn.Angle = 16 * Math.Sin(phase * 2 * Math.PI));
+            rig.Animate(phase => turn.Angle = 4 * Math.Sin(phase * 2 * Math.PI));
             drum.Transform = tilt;
             scene.Children.Add(drum);
+            SweepLight(rig, Color.FromRgb(219, 159, 91), -.43, .60, 1.36, .25);
             Box(scene, "#795443", new Point3D(-.44, .44, -.02), 1.15, .38, .61);
             for (int step = 0; step < 3; step++)
                 Box(scene, "#BC8E66", new Point3D(1.04, .28 + step * .104, -.16 - step * .19),
@@ -147,7 +163,8 @@ namespace NghiLe
                 double x = (i < 2 ? -1 : 1) * (1.12 + i % 2 * .30);
                 Oval(scene, i % 2 == 0 ? "#71906A" : "#4C7255", new Point3D(x, .40, .58), .20, .14, .18, 0);
             }
-            Flag(rig, new Point3D(-.16, 1.35, -.18), .69, .78, .40);
+            Flag(rig, new Point3D(-.16, 1.35, -.18), .69, .78, .40, .55);
+            SweepLight(rig, Color.FromRgb(205, 181, 128), 0, 1.16, .84, .31);
         }
 
         private static void BuildLabourDay(Rig rig)
@@ -182,6 +199,7 @@ namespace NghiLe
             pose.Children.Add(new TranslateTransform3D(-.50, 1.03, -.13));
             gear.Transform = pose;
             scene.Children.Add(gear);
+            SweepLight(rig, Color.FromRgb(231, 181, 103), -.63, .20, 1.31, .04);
 
             var helmet = new Point3D(.84, .28, .45);
             Lathe(scene, "#E8A536", helmet, .82,
@@ -208,7 +226,7 @@ namespace NghiLe
                 Oval(scene, i % 2 == 0 ? "#B15655" : "#E6AD71", new Point3D(.73 + i * .24, .33, .57), .105, .10, .109, 0);
         }
 
-        private static void Flag(Rig rig, Point3D foot, double height, double width, double size)
+        private static void Flag(Rig rig, Point3D foot, double height, double width, double size, double amplitude = 1)
         {
             var scene = rig.Model;
             double radius = height > 1 ? .030 : .015;
@@ -231,8 +249,9 @@ namespace NghiLe
                 {
                     double span = strip / 14.0;
                     double sweep = span * 2.8 * Math.PI - phase * 4 * Math.PI;
-                    double depth = .31 * size * span * Math.Sin(sweep);
-                    double drop = size * span * (-.08 + .19 * Math.Sin(sweep + .65));
+                    double breeze = amplitude * (.62 + .38 * Math.Sin(phase * 2 * Math.PI));
+                    double depth = .31 * size * span * Math.Sin(sweep) * breeze;
+                    double drop = size * span * (-.05 + .19 * Math.Sin(sweep + .65) * breeze);
                     positions.Add(foot + new Vector3D(width * span, height + drop - size, depth * 1.22));
                     positions.Add(foot + new Vector3D(width * span, height + drop, depth));
                 }
@@ -253,23 +272,6 @@ namespace NghiLe
         private static void BuildCultureDay(Rig rig)
         {
             var scene = rig.Model;
-            var beam = new SpotLight
-            {
-                Color = Color.FromRgb(176, 138, 93),
-                Range = 4,
-                InnerConeAngle = 18,
-                OuterConeAngle = 36,
-                ConstantAttenuation = 1
-            };
-            Action<double> aim = phase =>
-            {
-                double x = 1.22 * Math.Sin(phase * 2 * Math.PI);
-                beam.Position = new Point3D(x - .24, 1.88, 2.24);
-                beam.Direction = new Point3D(x, .83, .45) - beam.Position;
-            };
-            aim(0);
-            rig.Animate(aim);
-            scene.Children.Add(beam);
             Box(scene, "#D0AD85", new Point3D(0, .29, .02), 3.48, .14, 1.38);
             Box(scene, "#E1C18F", new Point3D(0, .79, -.19), 3.15, .91, .96);
             Box(scene, "#F1D5A7", new Point3D(0, .90, .30), 1.73, 1.12, .59);
@@ -279,6 +281,8 @@ namespace NghiLe
                 Roof(scene, "#648A7D", new Point3D(wing * 1.13, 1.34, -.18), 1.18, .30, 1.05);
                 Arch(scene, "#A78064", wing * 1.19, .46, .300, .44, .59);
                 Arch(scene, "#4F655F", wing * 1.19, .48, .306, .31, .52);
+                LightModel(rig, scene, Color.FromRgb(245, 181, 102),
+                    phase => WindowLight(phase, wing < 0 ? 0 : 4));
                 Box(scene, "#86674D", new Point3D(wing * 1.19, 1.12, .301), .21, .15, .026);
             }
             Roof(scene, "#F3D3A2", new Point3D(0, 1.45, .38), 1.86, .42, .66);
@@ -287,8 +291,11 @@ namespace NghiLe
             for (int arch = -1; arch <= 1; arch++)
             {
                 double x = arch * .43;
+                int lightIndex = arch + 2;
                 Arch(scene, "#AD8764", x, .46, .603, .33, .73);
                 Arch(scene, "#5C7266", x, .49, .608, .24, .64);
+                LightModel(rig, scene, Color.FromRgb(255, 202, 126),
+                    phase => WindowLight(phase, lightIndex));
             }
             for (int i = 0; i < 4; i++)
             {
@@ -300,6 +307,47 @@ namespace NghiLe
                 Box(scene, "#BD9D7E", new Point3D(0, .25 + i * .058, .83 - i * .10), 1.64, .061, .23);
             foreach (int side in new[] { -1, 1 })
                 Oval(scene, "#80A072", new Point3D(1.67 * side, .39, .57), .21, .16, .19, 0);
+        }
+
+        private static double WindowLight(double phase, int index)
+        {
+            return .24 + .60 * Math.Max(0, Math.Min(1, (phase * 4 - index * .20) / .28));
+        }
+
+        private static void LightModel(Rig rig, Model3DGroup scene, Color tint, Func<double, double> intensity)
+        {
+            int index = scene.Children.Count - 1;
+            var original = (GeometryModel3D)scene.Children[index];
+            var glow = new SolidColorBrush(tint) { Opacity = intensity(1.0 / 3) };
+            var material = new MaterialGroup();
+            var finish = original.Material as MaterialGroup;
+            if (finish == null) material.Children.Add(original.Material);
+            else foreach (var layer in finish.Children) material.Children.Add(layer);
+            material.Children.Add(new EmissiveMaterial(glow));
+            scene.Children[index] = new GeometryModel3D(original.Geometry, material) { Transform = original.Transform };
+            rig.Animate(phase => glow.Opacity = intensity(phase));
+        }
+
+        private static void SweepLight(Rig rig, Color tint, double centerX, double span, double y, double z)
+        {
+            var light = new SpotLight
+            {
+                Range = 4,
+                InnerConeAngle = 8,
+                OuterConeAngle = 29,
+                ConstantAttenuation = 1
+            };
+            Action<double> aim = phase =>
+            {
+                double strength = Math.Sin(phase * Math.PI);
+                double x = centerX + (phase * 2 - 1) * span;
+                light.Color = Color.FromRgb((byte)(tint.R * strength), (byte)(tint.G * strength), (byte)(tint.B * strength));
+                light.Position = new Point3D(x - .25, y + .65, z + 1.4);
+                light.Direction = new Point3D(x, y, z) - light.Position;
+            };
+            aim(0);
+            rig.Animate(aim);
+            rig.Model.Children.Add(light);
         }
 
         private static void Roof(Model3DGroup scene, string tint, Point3D origin, double width, double height, double depth)
@@ -365,15 +413,28 @@ namespace NghiLe
             }
             Lathe(lanternModel, "#E6B777", lantern, .81, new[] { 0, .24, .23, 0 }, new[] { -.02, -.02, .061, .061 }, Finish.Brass);
             Lathe(lanternModel, "#DBA46C", lantern, .81, new[] { 0, .24, .22, 0 }, new[] { .878, .878, .965, .965 }, Finish.Brass);
-            Tube(lanternModel, "#F2BA78", new Point3D(-.73, .43, .25), new Point3D(-.70, .24, .25), .019, .045);
+            var tassel = new Model3DGroup();
+            var tasselTop = new Point3D(-.73, .43, .25);
+            Tube(tassel, "#F2BA78", tasselTop, new Point3D(-.70, .24, .25), .019, .045);
+            var follow = Pivot(tassel, new Vector3D(0, 0, 1), tasselTop);
+            lanternModel.Children.Add(tassel);
             var pole = new Point3D(-1.58, .24, -.15);
             Tube(scene, "#916552", pole, pole + new Vector3D(.05, 1.59, 0), .047, .043);
             Tube(scene, "#BE8C64", pole + new Vector3D(.05, 1.59, 0), new Point3D(-.67, 1.75, .21), .044, .026);
             var hook = new Point3D(-.71, 1.75, .22);
             Tube(lanternModel, "#DDB772", hook, new Point3D(-.73, 1.38, .25), .022, .020);
             var swing = Pivot(lanternModel, new Vector3D(.1, .15, 1), hook);
-            rig.Animate(phase => swing.Angle = 12 * Math.Sin(phase * 4 * Math.PI));
+            var glow = new PointLight(Color.FromRgb(166, 91, 37), lantern)
+                { Range = 2, ConstantAttenuation = 1, QuadraticAttenuation = 1.4 };
+            rig.Animate(phase =>
+            {
+                double beat = phase * 4 * Math.PI;
+                swing.Angle = 9 * Math.Sin(beat);
+                follow.Angle = 18 * Math.Sin(beat - .75) - swing.Angle;
+                glow.Position = new Point3D(lantern.X + .19 * Math.Sin(beat), .66, .92);
+            });
             scene.Children.Add(lanternModel);
+            scene.Children.Add(glow);
             Mooncake(scene, new Point3D(.72, .24, .51), .40);
             Mooncake(scene, new Point3D(1.42, .24, .31), .33);
         }
@@ -408,15 +469,21 @@ namespace NghiLe
                 for (int ball = 0; ball < 7; ball++)
                 {
                     double angle = (ball + tier * .44) * 2 * Math.PI / 7;
+                    double offset = tier * .14;
                     Oval(pine, ball % 3 == 0 ? "#E9B872" : ball % 3 == 1 ? "#DB817D" : "#DFE6D0",
                         tree + new Vector3D(Math.Cos(angle) * width * .88, baseY + .13, Math.Sin(angle) * width * .88),
                         .066, .068, .065, 0, ball % 3 == 0 ? Finish.Brass : Finish.Lacquer);
+                    LightModel(rig, pine, Color.FromRgb(255, 191, 98),
+                        phase => .12 + .62 * Math.Pow(Math.Max(0, Math.Cos((phase - offset) * 2 * Math.PI)), 5));
                 }
             }
             var turn = Pivot(pine, new Vector3D(0, 1, 0), tree);
-            rig.Animate(phase => turn.Angle = 30 * Math.Sin(phase * 2 * Math.PI));
+            rig.Animate(phase => turn.Angle = 5 * Math.Sin(phase * 2 * Math.PI));
             scene.Children.Add(pine);
-            Burst(rig, new Point3D(-.39, 1.98, .02), .20, "#F4BD66", "#FFE7A2", .23);
+            var starPoint = new Point3D(-.39, 1.98, .02);
+            Firework(scene, starPoint, .17, "#F4BD66", "#FFE7A2");
+            LightModel(rig, scene, Color.FromRgb(255, 210, 115),
+                phase => .25 + .68 * Math.Pow(Math.Max(0, Math.Cos((phase - .42) * 2 * Math.PI)), 6));
             Gift(scene, new Point3D(.76, .391, .40), "#B95D58", .61);
             Gift(scene, new Point3D(1.39, .363, .17), "#527992", .46);
             Gift(scene, new Point3D(-1.38, .344, .57), "#C79666", .44);

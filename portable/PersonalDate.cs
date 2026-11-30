@@ -3,6 +3,8 @@ using System.Linq;
 
 namespace NghiLe
 {
+    public enum LunarMonthMode { Regular, LeapOnly, Both }
+
     public sealed class PersonalDate
     {
         internal const string BirthdayName = "Sinh nhật";
@@ -13,6 +15,9 @@ namespace NghiLe
         public string Name { get; set; }
         public int Day { get; set; }
         public int Month { get; set; }
+        public bool IsLunar { get; set; }
+        public LunarMonthMode LunarMonthMode { get; set; }
+        public bool SkipShortLunarMonth { get; set; }
         public bool Birthday { get; set; }
         public bool Enabled { get; set; }
 
@@ -21,9 +26,9 @@ namespace NghiLe
             return theme == HolidayTheme.Birthday || theme == HolidayTheme.PersonalDay;
         }
 
-        internal static bool IsValidDay(int month, int day)
+        internal static bool IsValidDay(int month, int day, bool lunar = false)
         {
-            return month >= 1 && month <= 12 && day >= 1 && day <= DateTime.DaysInMonth(2000, month);
+            return month >= 1 && month <= 12 && day >= 1 && day <= (lunar ? 30 : DateTime.DaysInMonth(2000, month));
         }
 
         internal static PersonalDate[] Normalize(PersonalDate[] dates)
@@ -31,7 +36,8 @@ namespace NghiLe
             if (dates == null) return new PersonalDate[0];
             return dates.Where(date => date != null && date.Id != Guid.Empty &&
                     !string.IsNullOrWhiteSpace(date.Name) && date.Name.Length <= MaxNameLength &&
-                    IsValidDay(date.Month, date.Day))
+                    IsValidDay(date.Month, date.Day, date.IsLunar) &&
+                    Enum.IsDefined(typeof(LunarMonthMode), date.LunarMonthMode))
                 .GroupBy(date => date.Id)
                 .Select(group => group.First())
                 .ToArray();

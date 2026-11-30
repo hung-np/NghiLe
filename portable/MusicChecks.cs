@@ -49,13 +49,69 @@ namespace NghiLe
                     Console.Error.WriteLine("Opened: " + string.Join(", ", played.Select(Path.GetFileName)));
                     if (!played.SequenceEqual(new[] { second, added, first, second })) return 43;
                 }
-                return CheckFolderChanges(folder);
+                int controls = CheckPlaybackControls(folder);
+                return controls == 0 ? CheckFolderChanges(folder) : controls;
             }
             finally
             {
                 foreach (var path in new[] { first, second, added, ignored }) File.Delete(path);
                 Directory.Delete(folder);
             }
+        }
+
+        private static int CheckPlaybackControls(string folder)
+        {
+            using (var playlist = new Playlist(folder, 0))
+            {
+                playlist.Rescan();
+                var first = playlist.Tracks[0];
+                var second = playlist.Tracks[1];
+                playlist.Select(first);
+                playlist.PlaySelection();
+                if (!WaitUntil(() => playlist.Opened && playlist.Current == first)) return 172;
+                playlist.Toggle();
+                playlist.Seek(.2);
+                if (playlist.Playing || playlist.Duration < .4 || Math.Abs(playlist.Position - .2) > .1) return 173;
+                playlist.Move(false);
+                if (!WaitUntil(() => playlist.Opened && playlist.Current == second)) return 174;
+                playlist.Move(true);
+                if (!WaitUntil(() => playlist.Opened && playlist.Current == first)) return 175;
+                playlist.RepeatOne = true;
+                int replays = 0;
+                bool wasOpen = playlist.Opened;
+                playlist.Changed += () =>
+                {
+                    if (playlist.Opened && !wasOpen && playlist.Current == first) replays++;
+                    wasOpen = playlist.Opened;
+                };
+                if (!WaitUntil(() => replays > 0)) return 176;
+                playlist.RepeatOne = false;
+                playlist.Shuffle = true;
+                playlist.Move(false);
+                if (!WaitUntil(() => playlist.Opened && playlist.Current != first)) return 177;
+                playlist.Toggle();
+                playlist.Volume = 1.5;
+                if (playlist.Volume != 1) return 178;
+                playlist.Volume = -1;
+                if (playlist.Volume != 0) return 179;
+                playlist.Stop();
+                if (playlist.Current != null || playlist.Playing || playlist.Opened) return 180;
+                playlist.ApplyPreferences(.25, false, true);
+                if (playlist.Volume != .25 || playlist.Shuffle || !playlist.RepeatOne) return 181;
+            }
+            return 0;
+        }
+
+        private static bool WaitUntil(Func<bool> condition)
+        {
+            if (condition()) return true;
+            var frame = new DispatcherFrame();
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            poll.Tick += (s, e) => { if (condition()) frame.Continue = false; };
+            poll.Start();
+            try { WaitFor(frame); }
+            finally { poll.Stop(); }
+            return condition();
         }
 
         private static int CheckFolderChanges(string root)

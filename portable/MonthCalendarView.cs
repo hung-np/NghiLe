@@ -85,6 +85,14 @@ namespace NghiLe
             var start = new DateTimeOffset(month, HolidayCountdown.VietnamOffset);
             occasions = HolidayCountdown.UpcomingTracked(settings, start)
                 .Where(item => item.Date < start.AddMonths(1)).ToArray();
+            // A regular and leap lunar month can put two occurrences in one solar month.
+            var extra = settings.PersonalDates.Where(entry => entry.Enabled && entry.IsLunar)
+                .SelectMany(entry => VietnameseCalendar.Occurrences(entry, month, month.AddMonths(1).AddDays(-1))
+                    .Select(date => new HolidayOccurrence(entry.Birthday ? HolidayTheme.Birthday : HolidayTheme.PersonalDay,
+                        entry.Id.ToString("N"), entry.Name, new DateTimeOffset(date, HolidayCountdown.VietnamOffset),
+                        new DateTimeOffset(date, HolidayCountdown.VietnamOffset))));
+            occasions = occasions.Concat(extra).GroupBy(item => item.Key).Select(group => group.First())
+                .OrderBy(item => item.Date).ToArray();
 
             days.Children.Clear();
             int leading = ((int)month.DayOfWeek + 6) % 7;

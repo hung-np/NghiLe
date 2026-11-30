@@ -216,6 +216,10 @@ namespace NghiLe
             if (!file.Save(next)) return false;
             save.Stop();
             config = next;
+            if (playlist != null)
+            {
+                playlist.ApplyPreferences(config.MusicVolume, config.MusicShuffle, config.MusicRepeatOne);
+            }
             bool bringBackPet = pet != null && pet.IsRunning && config.PetEnabled;
             if (pet != null)
             {

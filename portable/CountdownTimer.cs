@@ -29,6 +29,8 @@ namespace NghiLe
         public double? Y { get; set; }
         public double Scale { get; set; }
         public bool Compact { get; set; }
+        public double? CompactWidth { get; set; }
+        public double? CompactHeight { get; set; }
         public bool Visible { get; set; }
 
         public TimerSession() { DurationSeconds = DefaultSeconds; Scale = 1; }
@@ -42,6 +44,9 @@ namespace NghiLe
                 session.DurationSeconds = DefaultSeconds;
             if (!ValidCoordinate(session.X) || !ValidCoordinate(session.Y)) session.X = session.Y = null;
             session.Scale = WidgetSize.Clamp(session.Scale);
+            if (!ValidCoordinate(session.CompactWidth) || !ValidCoordinate(session.CompactHeight) ||
+                session.CompactWidth <= 0 || session.CompactHeight <= 0)
+                session.CompactWidth = session.CompactHeight = null;
             switch (session.State)
             {
                 case TimerState.Running:
@@ -64,7 +69,7 @@ namespace NghiLe
     internal sealed class CountdownTimer : IDisposable
     {
         private readonly Func<DateTime> utcNow;
-        private readonly DispatcherTimer tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        private readonly DispatcherTimer tick = new DispatcherTimer();
         private DateTime deadline;
         private TimeSpan remaining;
 
@@ -106,7 +111,6 @@ namespace NghiLe
             if (State == TimerState.Running || State == TimerState.Finished)
             {
                 deadline = new DateTime(session.DeadlineUtcTicks, DateTimeKind.Utc);
-                if (State == TimerState.Finished) tick.Interval = TimeSpan.FromMilliseconds(500);
                 Refresh();
                 tick.Start();
             }
@@ -124,7 +128,11 @@ namespace NghiLe
         {
             if (duration.TotalSeconds < 1 || duration.TotalSeconds > TimerSession.MaximumSeconds) return;
             Duration = remaining = duration;
-            if (State == TimerState.Running) deadline = utcNow().Add(duration);
+            if (State == TimerState.Running)
+            {
+                deadline = utcNow().Add(duration);
+                ScheduleBoundary(duration);
+            }
             if (State == TimerState.Finished)
             {
                 State = TimerState.Ready;
@@ -148,6 +156,7 @@ namespace NghiLe
             if (State != TimerState.Paused) remaining = Duration;
             deadline = utcNow().Add(remaining);
             State = TimerState.Running;
+            ScheduleBoundary(remaining);
             tick.Start();
             PublishSession();
         }
@@ -166,6 +175,7 @@ namespace NghiLe
             var delta = deadline - utcNow();
             if (State == TimerState.Finished)
             {
+                ScheduleBoundary(delta);
                 long overtime = Math.Max(0, (long)Math.Floor(-delta.TotalSeconds));
                 if (Seconds == 0 && overtime == OvertimeSeconds) return;
                 remaining = TimeSpan.Zero;
@@ -178,23 +188,29 @@ namespace NghiLe
                 remaining = TimeSpan.Zero;
                 State = TimerState.Finished;
                 OvertimeSeconds = (long)Math.Floor(-delta.TotalSeconds);
-                tick.Interval = TimeSpan.FromMilliseconds(500);
+                ScheduleBoundary(delta);
                 PublishSession();
                 if (Finished != null) Finished();
                 return;
             }
 
+            ScheduleBoundary(delta);
             remaining = delta < Duration ? delta : Duration;
             if (Seconds != (int)Math.Ceiling(remaining.TotalSeconds)) Publish();
         }
 
+        private void ScheduleBoundary(TimeSpan delta)
+        {
+            const long second = TimeSpan.TicksPerSecond;
+            long ticks = State == TimerState.Finished
+                ? second - Math.Max(0, -delta.Ticks) % second
+                : (delta.Ticks - 1) % second + 1;
+            tick.Interval = TimeSpan.FromMilliseconds(Math.Ceiling((double)ticks / TimeSpan.TicksPerMillisecond));
+        }
+
         private void PublishSession()
         {
-            if (State != TimerState.Finished)
-            {
-                OvertimeSeconds = 0;
-                tick.Interval = TimeSpan.FromMilliseconds(150);
-            }
+            if (State != TimerState.Finished) OvertimeSeconds = 0;
             Publish();
             if (SessionChanged != null) SessionChanged();
         }
@@ -691,7 +707,7 @@ namespace NghiLe
     internal sealed class TimerCompactStrip : Border
     {
         internal static readonly Size DesignSize = new Size(246, 42);
-        internal const string Instructions = "Kéo trên dải để di chuyển, hoặc dùng Ctrl + phím mũi tên.";
+        internal const string Instructions = "Kéo giữa dải để di chuyển, kéo cạnh hoặc góc để đổi kích thước. Dùng Ctrl + dấu cộng hoặc dấu trừ để đổi kích thước bằng bàn phím.";
         private readonly CountdownTimer timer;
         private readonly TextBlock label;
         private readonly TextBlock digits;
@@ -701,12 +717,16 @@ namespace NghiLe
         internal TimerCompactStrip(CountdownTimer timer, FrameworkElement theme, Action restore)
         {
             this.timer = timer;
-            CornerRadius = new CornerRadius(8);
-            BorderThickness = new Thickness(1);
+            UseLayoutRounding = false;
             SetResourceReference(BackgroundProperty, "TimerFaceBackground");
             SetResourceReference(BorderBrushProperty, "PanelLine");
 
-            var layout = new DockPanel { Margin = new Thickness(8, 3, 8, 4) };
+            var inlay = new Border { IsHitTestVisible = false };
+            inlay.SetResourceReference(BorderBrushProperty, "TimerFrameInlay");
+            ApplyFrameSize(inlay, DesignSize);
+            SizeChanged += (s, e) => ApplyFrameSize(inlay, e.NewSize);
+
+            var layout = new DockPanel { Margin = new Thickness(8, 3, 8, 4), UseLayoutRounding = true };
             progress = new ProgressBar
             {
                 Name = "TimerCompactProgress", Maximum = 1, Height = 3,
@@ -744,10 +764,31 @@ namespace NghiLe
             row.Children.Add(new Viewbox { Child = digits, StretchDirection = StretchDirection.DownOnly,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
             layout.Children.Add(row);
-            Child = layout;
+            var surface = new Grid();
+            surface.Children.Add(inlay);
+            surface.Children.Add(layout);
+            Child = surface;
             ToolTip = Instructions;
             expand.IsKeyboardFocusedChanged += (s, e) => UpdateControls(IsMouseOver);
             UpdateControls(false);
+        }
+
+        internal bool IsExpandHovered { get { return expand.IsMouseOver; } }
+
+        private void ApplyFrameSize(Border inlay, Size size)
+        {
+            double scale = Math.Min(size.Width / WidgetSize.HorizontalWidth, size.Height / WidgetSize.HorizontalHeight);
+            CornerRadius = new CornerRadius(WidgetSize.HorizontalCornerRadius * scale);
+            BorderThickness = new Thickness(scale);
+            inlay.Margin = new Thickness(WidgetSize.FrameInset * scale);
+            inlay.CornerRadius = new CornerRadius((WidgetSize.HorizontalCornerRadius - WidgetSize.InnerCornerOffset) * scale);
+            inlay.BorderThickness = new Thickness(scale);
+        }
+
+        internal static Size ClampSize(double width, double height)
+        {
+            return new Size(Math.Max(180, Math.Min(WidgetSize.HorizontalWidth * WidgetSize.MaximumScale, width)),
+                Math.Max(40, Math.Min(WidgetSize.HorizontalHeight * WidgetSize.MaximumScale, height)));
         }
 
         internal void UpdateControls(bool mouseOver)
@@ -777,6 +818,8 @@ namespace NghiLe
         private readonly string expandedHelp;
         private bool compactMode;
         private Size expandedSize;
+        private Size defaultCompactSize = TimerCompactStrip.DesignSize;
+        private Size? customCompactSize;
         private Rect resizeBounds;
         private WidgetEdge resizeEdge;
         private Point resizeStart;
@@ -913,7 +956,7 @@ namespace NghiLe
             EndResize();
             double right = Left + Width;
             if (enabled) expandedSize = new Size(Width, Height);
-            var size = enabled ? TimerCompactStrip.DesignSize : expandedSize;
+            var size = enabled ? (customCompactSize ?? defaultCompactSize) : expandedSize;
             compactMode = enabled;
             Width = size.Width;
             Height = size.Height;
@@ -926,11 +969,21 @@ namespace NghiLe
             UpdateHeaderControls();
         }
 
+        internal void UpdateDefaultCompactSize(Size size)
+        {
+            defaultCompactSize = TimerCompactStrip.ClampSize(size.Width, size.Height);
+            if (compactMode && !customCompactSize.HasValue &&
+                ResizeTo(defaultCompactSize, Bounds, WidgetEdge.Left | WidgetEdge.Bottom))
+                KeepInWorkArea();
+        }
+
         internal void RestorePlacement(TimerSession session)
         {
             if (session == null) return;
             Width = designSize.Width * session.Scale;
             Height = designSize.Height * session.Scale;
+            if (session.CompactWidth.HasValue && session.CompactHeight.HasValue)
+                customCompactSize = TimerCompactStrip.ClampSize(session.CompactWidth.Value, session.CompactHeight.Value);
             SetCompactMode(session.Compact);
             if (session.X.HasValue && session.Y.HasValue)
             {
@@ -945,6 +998,8 @@ namespace NghiLe
             session.Y = Top;
             session.Scale = WidgetSize.Clamp((compactMode ? expandedSize.Width : Width) / designSize.Width);
             session.Compact = compactMode;
+            session.CompactWidth = customCompactSize.HasValue ? (double?)customCompactSize.Value.Width : null;
+            session.CompactHeight = customCompactSize.HasValue ? (double?)customCompactSize.Value.Height : null;
             session.Visible = IsVisible;
         }
 
@@ -988,26 +1043,37 @@ namespace NghiLe
 
         private WidgetEdge ResizeEdgeAt(Point point)
         {
-            return compactMode || editButton.IsMouseOver || closeButton.IsMouseOver || compactButton.IsMouseOver
+            if (compactMode)
+                return compactStrip.IsExpandHovered ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize, 6, 11);
+            return editButton.IsMouseOver || closeButton.IsMouseOver || compactButton.IsMouseOver
                 ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize);
         }
 
         private void ResizeAt(Point screenPoint)
         {
             var delta = resizeFromDevice.Transform(screenPoint - resizeStart);
+            if (compactMode)
+            {
+                int x = WidgetSize.Direction(resizeEdge, WidgetEdge.Left, WidgetEdge.Right);
+                int y = WidgetSize.Direction(resizeEdge, WidgetEdge.Top, WidgetEdge.Bottom);
+                var target = TimerCompactStrip.ClampSize(resizeBounds.Width + x * delta.X, resizeBounds.Height + y * delta.Y);
+                if (ResizeTo(target, resizeBounds, resizeEdge)) customCompactSize = target;
+                return;
+            }
+
             double scale = WidgetSize.ResizeScale(resizeBounds.Width / designSize.Width, delta, resizeEdge, designSize);
-            ResizeTo(scale, resizeBounds, resizeEdge);
+            ResizeTo(new Size(designSize.Width * scale, designSize.Height * scale), resizeBounds, resizeEdge);
         }
 
-        private void ResizeTo(double scale, Rect start, WidgetEdge edge)
+        private bool ResizeTo(Size target, Rect start, WidgetEdge edge)
         {
-            var target = new Size(designSize.Width * scale, designSize.Height * scale);
-            if (Width == target.Width && Height == target.Height) return;
+            if (Width == target.Width && Height == target.Height) return false;
             var origin = WidgetSize.ResizeOrigin(start, target, edge);
             Width = target.Width;
             Height = target.Height;
             Left = origin.X;
             Top = origin.Y;
+            return true;
         }
 
         private void EndResize()
@@ -1049,7 +1115,6 @@ namespace NghiLe
                 return;
             }
 
-            if (compactMode) return;
             double adjustment;
             switch (e.Key)
             {
@@ -1059,8 +1124,17 @@ namespace NghiLe
                 case Key.Subtract: adjustment = -.1; break;
                 default: return;
             }
-            double scale = WidgetSize.Clamp(Width / designSize.Width + adjustment);
-            ResizeTo(scale, Bounds, WidgetEdge.Left | WidgetEdge.Top);
+            const WidgetEdge keyboardEdge = WidgetEdge.Left | WidgetEdge.Top;
+            if (compactMode)
+            {
+                var target = TimerCompactStrip.ClampSize(Width * (1 + adjustment), Height * (1 + adjustment));
+                if (ResizeTo(target, Bounds, keyboardEdge)) customCompactSize = target;
+            }
+            else
+            {
+                double scale = WidgetSize.Clamp(Width / designSize.Width + adjustment);
+                ResizeTo(new Size(designSize.Width * scale, designSize.Height * scale), Bounds, keyboardEdge);
+            }
             e.Handled = true;
         }
     }
@@ -1081,7 +1155,8 @@ namespace NghiLe
             timerPalette["PanelInk"] = ColorBrush(palette.Ink);
             timerPalette["PanelGold"] = ColorBrush(palette.Accent);
             timerPalette["PanelOnGold"] = timerPalette["PanelField"];
-            timerPalette["PanelLine"] = new SolidColorBrush(Tint(palette.Accent, .7));
+            timerPalette["PanelLine"] = new SolidColorBrush(Tint(palette.Accent, WidgetSize.OuterFrameOpacity));
+            timerPalette["TimerFrameInlay"] = new SolidColorBrush(Tint(palette.Accent, WidgetSize.InnerFrameOpacity));
         }
 
         private void EnsureCountdownTimer()
@@ -1106,11 +1181,16 @@ namespace NghiLe
             OpenSettings(false, true);
         }
 
+        private Size DefaultTimerCompactSize()
+        {
+            return config.Horizontal ? new Size(Width, Height) : TimerCompactStrip.DesignSize;
+        }
+
         private TimerWidgetWindow EnsureTimerWindow()
         {
             if (timerWindow != null) return timerWindow;
-            if (settingsTheme == null) settingsTheme = PanelPage.LoadTheme();
-            var window = new TimerWidgetWindow(countdownTimer, settingsTheme, timerPalette, OpenTimerSettings);
+            var window = new TimerWidgetWindow(countdownTimer, EnsureSettingsTheme(), timerPalette, OpenTimerSettings);
+            window.UpdateDefaultCompactSize(DefaultTimerCompactSize());
             window.RestorePlacement(config.TimerSession);
             window.LocationChanged += (s, e) => ScheduleTimerPlacementSave();
             window.SizeChanged += (s, e) => ScheduleTimerPlacementSave();

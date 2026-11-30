@@ -14,6 +14,11 @@ namespace NghiLe
         private readonly Settings settings;
         private readonly Func<PersonalDate[], bool> save;
         private readonly ComboBox type;
+        private readonly ComboBox calendar;
+        private readonly ComboBox lunarMonth;
+        private readonly ComboBox shortMonth;
+        private readonly StackPanel lunarOptions;
+        private readonly TextBlock dateHint;
         private readonly ComboBox day;
         private readonly ComboBox month;
         private readonly TextBox name;
@@ -46,11 +51,15 @@ namespace NghiLe
                 Name = "PersonalDateName", MaxLength = PersonalDate.MaxNameLength,
                 Style = (Style)FindResource("SettingsTextInput")
             };
+            calendar = Picker("PersonalDateCalendar", "Dương lịch", "Âm lịch Việt Nam");
+            lunarMonth = Picker("PersonalDateLunarMonth", "Tháng thường", "Chỉ tháng nhuận", "Tháng thường và tháng nhuận");
+            shortMonth = Picker("PersonalDateShortMonth", "Dùng ngày cuối tháng (29)", "Chờ tháng có ngày 30");
             day = Picker("PersonalDateDay", DateChoices("Chọn ngày", 31));
             month = Picker("PersonalDateMonth", DateChoices("Chọn tháng", 12));
 
             var fields = new StackPanel();
             fields.Children.Add(Field("Loại ngày", type));
+            fields.Children.Add(Field("Lịch", calendar));
             fields.Children.Add(Field("Tên hiển thị (không bắt buộc)", name));
             var dateFields = new Grid();
             dateFields.ColumnDefinitions.Add(new ColumnDefinition());
@@ -62,15 +71,17 @@ namespace NghiLe
             dateFields.Children.Add(monthField);
             fields.Children.Add(dateFields);
 
-            var dateHint = Copy("Dương lịch · Lặp lại hằng năm", 12);
+            lunarOptions = new StackPanel();
+            lunarOptions.Children.Add(Field("Lặp theo tháng âm", lunarMonth));
+            lunarOptions.Children.Add(Field("Khi tháng chỉ có 29 ngày", shortMonth));
+            fields.Children.Add(lunarOptions);
+            dateHint = Copy("", 12);
             dateHint.Margin = new Thickness(0, 7, 0, 0);
             fields.Children.Add(dateHint);
-            SelectionChangedEventHandler updateDateHint = (s, e) =>
-            {
-                dateHint.Text = day.SelectedIndex == 29 && month.SelectedIndex == 2
-                    ? "Dương lịch · Chỉ có trong năm nhuận"
-                    : "Dương lịch · Lặp lại hằng năm";
-            };
+            SelectionChangedEventHandler updateDateHint = (s, e) => UpdateDateHint();
+            calendar.SelectionChanged += updateDateHint;
+            lunarMonth.SelectionChanged += updateDateHint;
+            shortMonth.SelectionChanged += updateDateHint;
             day.SelectionChanged += updateDateHint;
             month.SelectionChanged += updateDateHint;
 
@@ -188,6 +199,25 @@ namespace NghiLe
             return row;
         }
 
+        private void UpdateDateHint()
+        {
+            bool lunar = calendar.SelectedIndex == 1;
+            lunarOptions.Visibility = lunar ? Visibility.Visible : Visibility.Collapsed;
+            shortMonth.IsEnabled = day.SelectedIndex == 30;
+            if (!PersonalDate.IsValidDay(month.SelectedIndex, day.SelectedIndex, lunar))
+            {
+                dateHint.Text = lunar ? "Âm lịch Việt Nam · Dữ liệu 2026–2036" : "Dương lịch · Lặp lại hằng năm";
+                return;
+            }
+            var entry = new PersonalDate { Day = day.SelectedIndex, Month = month.SelectedIndex,
+                IsLunar = lunar, LunarMonthMode = (LunarMonthMode)Math.Max(0, lunarMonth.SelectedIndex),
+                SkipShortLunarMonth = shortMonth.SelectedIndex == 1 };
+            var next = HolidayCountdown.NextPersonalDate(entry, DateTimeOffset.Now.ToOffset(HolidayCountdown.VietnamOffset));
+            dateHint.Text = next.HasValue ? "Lần tới: " + next.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
+                " dương lịch" + (lunar ? " · Dữ liệu 2026–2036" : "") :
+                "Không còn ngày phù hợp trong dữ liệu âm lịch 2026–2036.";
+        }
+
         private void UpdatePreview()
         {
             var theme = type.SelectedIndex == 0 ? HolidayTheme.Birthday : HolidayTheme.PersonalDay;
@@ -200,6 +230,8 @@ namespace NghiLe
             confirmation.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             actions.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
             type.IsEnabled = name.IsEnabled = day.IsEnabled = month.IsEnabled = !visible;
+            calendar.IsEnabled = lunarMonth.IsEnabled = !visible;
+            shortMonth.IsEnabled = !visible && day.SelectedIndex == 30;
             list.IsEnabled = !visible;
             list.Opacity = visible ? .55 : 1;
         }
@@ -223,6 +255,7 @@ namespace NghiLe
             heading.Text = "Thêm ngày cá nhân";
             type.SelectedIndex = 0;
             name.Clear();
+            calendar.SelectedIndex = lunarMonth.SelectedIndex = shortMonth.SelectedIndex = 0;
             day.SelectedIndex = month.SelectedIndex = 0;
             submit.Content = "Thêm ngày";
             cancelEdit.Visibility = delete.Visibility = Visibility.Collapsed;
@@ -237,6 +270,9 @@ namespace NghiLe
             heading.Text = "Sửa ngày cá nhân";
             type.SelectedIndex = entry.Birthday ? 0 : 1;
             name.Text = entry.Name;
+            calendar.SelectedIndex = entry.IsLunar ? 1 : 0;
+            lunarMonth.SelectedIndex = (int)entry.LunarMonthMode;
+            shortMonth.SelectedIndex = entry.SkipShortLunarMonth ? 1 : 0;
             day.SelectedIndex = entry.Day;
             month.SelectedIndex = entry.Month;
             submit.Content = "Lưu thay đổi";
@@ -261,7 +297,7 @@ namespace NghiLe
 
         private void SaveEntry()
         {
-            if (month.SelectedIndex <= 0 || !PersonalDate.IsValidDay(month.SelectedIndex, day.SelectedIndex))
+            if (month.SelectedIndex <= 0 || !PersonalDate.IsValidDay(month.SelectedIndex, day.SelectedIndex, calendar.SelectedIndex == 1))
             {
                 bool missing = day.SelectedIndex <= 0 || month.SelectedIndex <= 0;
                 Announce(missing ? "Chọn ngày và tháng." : "Ngày này không có trong tháng đã chọn. Hãy chọn lại ngày.", true);
@@ -278,6 +314,9 @@ namespace NghiLe
                 Name = title.Length > 0 ? title : birthday ? PersonalDate.BirthdayName : PersonalDate.SpecialDayName,
                 Day = day.SelectedIndex,
                 Month = month.SelectedIndex,
+                IsLunar = calendar.SelectedIndex == 1,
+                LunarMonthMode = (LunarMonthMode)Math.Max(0, lunarMonth.SelectedIndex),
+                SkipShortLunarMonth = shortMonth.SelectedIndex == 1,
                 Birthday = birthday,
                 Enabled = original == null || original.Enabled
             };
@@ -314,8 +353,13 @@ namespace NghiLe
                 AutomationProperties.SetName(edit, "Sửa " + entry.Name + ", " + stamp);
                 edit.Click += (s, e) => EditEntry(settings.PersonalDates.First(date => date.Id == entry.Id));
                 var rowContent = new DockPanel();
-                var dateLabel = Copy(stamp, 14);
-                dateLabel.Width = 47;
+                if (entry.IsLunar) stamp += entry.LunarMonthMode == LunarMonthMode.LeapOnly ? " ÂL nhuận" :
+                    entry.LunarMonthMode == LunarMonthMode.Both ? " ÂL cả hai" : " ÂL";
+                var dateLabel = Copy(stamp, 13);
+                dateLabel.MinWidth = 47;
+                dateLabel.Margin = new Thickness(8, 0, 0, 0);
+                dateLabel.ToolTip = entry.IsLunar && entry.Day == 30 ?
+                    (entry.SkipShortLunarMonth ? "Chờ tháng có ngày 30" : "Dùng ngày 29 khi tháng thiếu") : null;
                 DockPanel.SetDock(dateLabel, Dock.Right);
                 rowContent.Children.Add(dateLabel);
                 var title = Copy(entry.Name, 15);

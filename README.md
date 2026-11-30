@@ -43,6 +43,8 @@ Dùng công tắc **Đào / Mai** trên dòng **Tết Nguyên đán** trong tab 
 
 Mở **Cài đặt → Thêm ngày**, chọn **Sinh nhật** hoặc **Ngày đặc biệt**, chọn ngày và tháng dương lịch rồi bấm **Thêm ngày**. Bạn có thể đặt tên hiển thị, sửa ngày đã lưu hoặc bỏ chọn để tạm dừng theo dõi. Ngày cá nhân tự lặp lại. Riêng ngày 29/02 đếm đến lần xuất hiện tiếp theo trong năm nhuận.
 
+Trong **Thêm ngày → Lịch**, chọn **Âm lịch Việt Nam** để thêm ngày giỗ, sinh nhật hoặc ngày kỷ niệm theo âm lịch. Chọn lặp theo **Tháng thường**, **Chỉ tháng nhuận** hoặc **Tháng thường và tháng nhuận**. Với ngày 30, chọn dùng ngày cuối tháng (29) khi tháng thiếu hoặc chờ tháng có ngày 30. Mặc định dùng tháng thường và ngày cuối tháng. Form hiển thị ngày dương của lần tới trước khi lưu. Ngày âm dùng dữ liệu ngoại tuyến 2026–2036 và hỗ trợ ghim widget, nhắc ngày, lịch tháng, sao lưu và khôi phục. Nếu hết ngày phù hợp trong dữ liệu, form sẽ báo rõ.
+
 Widget ưu tiên lời chúc ngày cá nhân khi đến đúng ngày theo giờ Việt Nam. Giao diện sinh nhật có ánh nến lung linh, sao nhấp nháy và hoa giấy rơi. Tùy chọn **Chuyển động** áp dụng cho widget và khung xem trước trong tab **Thêm ngày**.
 
 ## Thêm widget độc lập
@@ -91,13 +93,15 @@ Nhắc ngày vẫn chạy. Bấm biểu tượng Nghỉ Lễ ở khay hệ thố
 
 Mở **Cài đặt → Hẹn giờ**, nhập giờ, phút, giây hoặc chọn mốc **5 phút**, **30 phút**, **1 giờ**. Bấm **Bắt đầu** để đếm ngược. Bạn có thể sửa giờ, phút, giây bất kỳ lúc nào rồi bấm **Áp dụng** hoặc Enter. Đồng hồ tiếp tục chạy hoặc giữ tạm dừng theo trạng thái lúc áp dụng. **Mở widget nổi** hiện đồng hồ riêng luôn nổi. Mặt đồng hồ trong tab và cửa sổ nổi tự đổi màu theo dịp đang hiển thị trên widget Nghỉ Lễ chính. Kéo trên mặt đồng hồ để di chuyển, hoặc kéo cạnh hay góc để đổi kích thước. Khi widget nhận tiêu điểm, dùng Ctrl + dấu cộng hoặc dấu trừ để đổi kích thước bằng bàn phím. Rê chuột lên widget để hiện các nút mở Cài đặt, thu gọn và ẩn widget. Hai màn dùng chung bộ đếm. Bạn có thể đóng Cài đặt hoặc ẩn đồng hồ mà thời gian vẫn chạy khi ứng dụng còn mở. **Đặt lại** đưa đồng hồ về thời lượng đã chọn. Khi về 0, ứng dụng phát âm báo Windows và bắt đầu hiện thời gian quá giờ như **+00:02:18**. **Đặt lại** hoặc **Bắt đầu** dùng lại thời lượng đã chọn.
 
-Bấm **Thu gọn** trong tab **Hẹn giờ** hoặc trên widget để hiện dải ngang có vạch tiến độ. Giữ chuột trên chữ, số hoặc phần trống của dải rồi kéo đến vị trí bạn muốn. Khi widget nhận tiêu điểm, Ctrl + phím mũi tên di chuyển widget và Ctrl + M chuyển giữa dải thu gọn và mặt đồng hồ đầy đủ. Rê chuột lên dải để thấy nút **Mở rộng widget**.
+Bấm **Thu gọn** trong tab **Hẹn giờ** hoặc trên widget để hiện dải ngang có vạch tiến độ. Giữ chuột trên chữ, số hoặc phần trống của dải rồi kéo đến vị trí bạn muốn. Dải mặc định dùng kích thước của widget ngày lễ khi widget đó ở bố cục ngang. Kéo cạnh hoặc góc dải để chỉnh chiều rộng, chiều cao. Nghỉ Lễ lưu kích thước bạn đã chỉnh. Khi widget nhận tiêu điểm, Ctrl + phím mũi tên di chuyển widget và Ctrl + M chuyển giữa dải thu gọn và mặt đồng hồ đầy đủ. Rê chuột lên dải để thấy nút **Mở rộng widget**.
 
 Nghỉ Lễ nhớ trạng thái bộ đếm, vị trí, kích thước và dạng thu gọn của widget trên máy này. Khi mở lại, bộ đếm đang chạy tiếp tục từ mốc kết thúc đã lưu. Nếu mốc đã qua, widget hiển thị thời gian quá giờ. Bộ đếm đang tạm dừng giữ đúng thời gian còn lại. Nếu bạn đã ẩn widget, mở lại từ tab **Hẹn giờ**.
 
 ## Phát nhạc
 
 Đặt tệp MP3, WAV hoặc M4A trực tiếp vào thư mục `nhac` cạnh `NghiLe.exe`. Vào **Cài đặt → Nhạc**, chọn bài rồi bấm **Bắt đầu phát**. Bấm nút này khi chưa chọn bài sẽ phát từ đầu danh sách. Khi đang nghe, chọn bài khác sẽ dừng bài hiện tại và chờ bạn bấm **Bắt đầu phát**. Danh sách sắp theo tên tệp và tự cập nhật khi mở mục Nhạc hoặc khi chuyển bài. Sau khi bắt đầu phát, ứng dụng phát lần lượt và quay về bài đầu khi hết danh sách. Nhạc tiếp tục khi quay về đồng hồ và dừng khi thoát ứng dụng.
+
+Bản portable có nút **Thêm nhạc…** để chọn nhiều tệp và sao chép vào thư mục `nhac`. Tệp trùng tên được bỏ qua. **Mở thư mục nhạc** mở nơi quản lý tệp. Bấm đúp bài hát hoặc nhấn Enter để phát ngay. Dùng **Bài trước**, **Bài sau**, **Tạm dừng/Tiếp tục** và **Dừng** để điều khiển, kéo thanh tiến độ để tua và thanh âm lượng để chỉnh tiếng. **Ngẫu nhiên** chọn bài tiếp theo ngẫu nhiên, **Lặp một bài** phát lại bài hiện tại khi hết. Nếu tắt lặp một bài, danh sách tiếp tục lặp như trước. Âm lượng và hai chế độ phát được lưu khi mở lại ứng dụng.
 
 Bản Tauri dùng thư mục `nhac` ở gốc dự án khi chạy chế độ phát triển hoặc cạnh tệp thực thi khi build. Các tệp nhạc riêng nằm ngoài Git và gói phát hành.
 

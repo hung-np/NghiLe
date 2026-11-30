@@ -101,8 +101,14 @@ namespace NghiLe
             }
         }
 
-        private static DateTimeOffset? NextPersonalDate(PersonalDate reminder, DateTimeOffset local)
+        internal static DateTimeOffset? NextPersonalDate(PersonalDate reminder, DateTimeOffset local)
         {
+            if (reminder.IsLunar)
+            {
+                var date = VietnameseCalendar.Occurrences(reminder, local.Date,
+                    VietnameseCalendar.LastMonth.AddMonths(1).AddDays(-1)).Cast<DateTime?>().FirstOrDefault();
+                return date.HasValue ? new DateTimeOffset(date.Value, VietnamOffset) : (DateTimeOffset?)null;
+            }
             for (int year = local.Year; year <= 9999; year++)
             {
                 if (reminder.Day > DateTime.DaysInMonth(year, reminder.Month)) continue;

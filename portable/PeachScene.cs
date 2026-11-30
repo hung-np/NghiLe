@@ -27,22 +27,23 @@ namespace NghiLe
         private static readonly Lazy<ImageDrawing> Branch = new Lazy<ImageDrawing>(BuildBranch);
         private static readonly Point[] Hooks = { new Point(25, 30), new Point(61, 24), new Point(116, 24), new Point(95, 10) };
         private static readonly Lazy<DrawingGroup[]> Ornaments = new Lazy<DrawingGroup[]>(BuildOrnaments);
-        private static readonly Transform HorizontalBranch = Freeze(new MatrixTransform(-.8, 0, 0, .8, 122, 0));
+        private static readonly Transform HorizontalBranch = Freeze(new MatrixTransform(-.8, 0, 0, .8, 127, 2));
         private static readonly Transform VerticalBranch = Freeze(new TranslateTransform(7, 0));
         private static readonly Geometry FallingPetal = Freeze(Geometry.Parse("M.5,1.5 C3,-1 6,1.7 5.5,4 C5.1,5.8 3.6,7.1 2,7.8 C2.3,5.2 -.8,4 .5,1.5 Z"));
         private static readonly Brush PetalInk = Freeze(new LinearGradientBrush(ColorOf("#FFDDED"), ColorOf("#D78BAD"), 90));
-        private static readonly double[] PetalOrigins = { 21, 54, 91, 116 };
+        private static readonly Point[] PetalOrigins = { new Point(61, 23), new Point(95, 10) };
 
         internal static void Draw(DrawingContext drawing, double phase, bool moving, bool horizontal)
         {
             drawing.PushTransform(horizontal ? HorizontalBranch : VerticalBranch);
+            drawing.PushTransform(new RotateTransform(moving ? 3.2 * HolidayScene.SpringGust(phase) : 0, 118, 22));
             drawing.DrawDrawing(Branch.Value);
             for (int i = 0; i < Hooks.Length; i++)
             {
                 if (moving)
                 {
                     var hook = Hooks[i];
-                    double sway = Math.Sin((phase * 2 + i * .13) * Math.PI * 2) * (10 - i);
+                    double sway = HolidayScene.SpringGust((phase + .99 - i * .025) % 1) * (10 - i);
                     drawing.PushTransform(new RotateTransform(sway, hook.X, hook.Y));
                 }
                 drawing.DrawDrawing(Ornaments.Value[i]);
@@ -50,19 +51,21 @@ namespace NghiLe
             }
             drawing.Pop();
 
-            if (!moving) return;
-            for (int i = 0; i < PetalOrigins.Length; i++)
+            for (int i = 0; moving && i < PetalOrigins.Length; i++)
             {
-                double fall = (phase + i * .24) % 1;
+                double fall = HolidayScene.SpringPetalProgress(phase, i);
+                if (fall <= 0 || fall >= 1) continue;
+                var origin = PetalOrigins[i];
                 var matrix = Matrix.Identity;
                 matrix.RotateAt(fall * 230 + i * 32, 3, 4);
-                matrix.Translate(PetalOrigins[i] + Math.Sin(fall * Math.PI * 2) * 6, 9 + fall * 51);
+                matrix.Translate(origin.X - fall * 13 + Math.Sin(fall * Math.PI * 2) * 6, origin.Y + fall * 38);
                 drawing.PushOpacity(Math.Sin(fall * Math.PI) * .85);
                 drawing.PushTransform(new MatrixTransform(matrix));
                 drawing.DrawGeometry(PetalInk, null, FallingPetal);
                 drawing.Pop();
                 drawing.Pop();
             }
+            drawing.Pop();
         }
 
         private static ImageDrawing BuildBranch()

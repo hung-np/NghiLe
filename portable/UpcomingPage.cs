@@ -99,6 +99,9 @@ namespace NghiLe
         private Border CreateRow(HolidayOccurrence occasion)
         {
             string date = occasion.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            var personal = settings.PersonalDates.FirstOrDefault(entry => entry.Id.ToString("N") == occasion.Id);
+            if (personal != null && personal.IsLunar)
+                date += " · " + VietnameseCalendar.Convert(occasion.Date.Date).Description;
             string countdown = OccasionReminders.CountdownLabel(occasion, LocalDay);
             var title = Label(occasion.Name, 15, "PanelInk");
             title.FontWeight = FontWeights.SemiBold;

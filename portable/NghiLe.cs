@@ -14,6 +14,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
@@ -61,10 +62,14 @@ namespace NghiLe
         public double SettingsHeight { get; set; }
         public WidgetProfile[] AdditionalWidgets { get; set; }
         public TimerSession TimerSession { get; set; }
+        public double MusicVolume { get; set; }
+        public bool MusicShuffle { get; set; }
+        public bool MusicRepeatOne { get; set; }
 
         public Settings()
         {
             CounterMode = CountdownUnit.Days;
+            MusicVolume = .6;
             Automatic = true;
             Year = 2027;
             AlwaysOnTop = true;
@@ -103,6 +108,11 @@ namespace NghiLe
         internal const double Height = 250;
         internal const double HorizontalWidth = 360;
         internal const double HorizontalHeight = 84;
+        internal const double HorizontalCornerRadius = 14;
+        internal const double FrameInset = 4;
+        internal const double InnerCornerOffset = 5;
+        internal const double OuterFrameOpacity = .70;
+        internal const double InnerFrameOpacity = .31;
         internal const double CompactScale = .8;
 
         internal static double Clamp(double scale)
@@ -132,17 +142,17 @@ namespace NghiLe
                 (size.Width * size.Width + size.Height * size.Height));
         }
 
-        internal static WidgetEdge EdgeAt(Point point, Size size)
+        internal static WidgetEdge EdgeAt(Point point, Size size, double edgeInset = EdgeInset, double cornerInset = CornerInset)
         {
             if (point.X < 0 || point.Y < 0 || point.X > size.Width || point.Y > size.Height)
                 return WidgetEdge.None;
 
             double right = size.Width - point.X, bottom = size.Height - point.Y;
-            var side = point.X <= CornerInset ? WidgetEdge.Left : right <= CornerInset ? WidgetEdge.Right : WidgetEdge.None;
-            var end = point.Y <= CornerInset ? WidgetEdge.Top : bottom <= CornerInset ? WidgetEdge.Bottom : WidgetEdge.None;
+            var side = point.X <= cornerInset ? WidgetEdge.Left : right <= cornerInset ? WidgetEdge.Right : WidgetEdge.None;
+            var end = point.Y <= cornerInset ? WidgetEdge.Top : bottom <= cornerInset ? WidgetEdge.Bottom : WidgetEdge.None;
             if (side != WidgetEdge.None && end != WidgetEdge.None) return side | end;
-            if (Math.Min(point.X, right) <= EdgeInset) return side;
-            if (Math.Min(point.Y, bottom) <= EdgeInset) return end;
+            if (Math.Min(point.X, right) <= edgeInset) return side;
+            if (Math.Min(point.Y, bottom) <= edgeInset) return end;
             return WidgetEdge.None;
         }
 
@@ -183,7 +193,7 @@ namespace NghiLe
             }
         }
 
-        private static int Direction(WidgetEdge edge, WidgetEdge first, WidgetEdge last)
+        internal static int Direction(WidgetEdge edge, WidgetEdge first, WidgetEdge last)
         {
             return (edge & first) != 0 ? -1 : (edge & last) != 0 ? 1 : 0;
         }
@@ -244,6 +254,7 @@ namespace NghiLe
             if (!Calendar.Holidays.Any(d => d.Year == s.Year)) s.Year = Calendar.Holidays[0].Year;
             s.Glass = s.Version < 2 && s.Glass == 88 ? 100 : Math.Max(42, Math.Min(100, s.Glass));
             s.Scale = WidgetSize.Clamp(s.Scale);
+            s.MusicVolume = double.IsNaN(s.MusicVolume) || double.IsInfinity(s.MusicVolume) ? .6 : Math.Max(0, Math.Min(1, s.MusicVolume));
             if (s.SelectedHolidays == null) s.SelectedHolidays = new[] { HolidaySetting.LunarNewYear };
             s.PersonalDates = PersonalDate.Normalize(s.PersonalDates);
             s.PinnedOccasionIds = PinnedOccasions.Normalize(s);
@@ -308,7 +319,7 @@ namespace NghiLe
     internal sealed partial class Widget : Window
     {
         internal const string ProductName = "Nghỉ Lễ";
-        private const double HorizontalArtworkWidth = 124;
+        private const double HorizontalArtworkWidth = HolidayScene.HorizontalArtworkWidth;
         internal static readonly FontFamily CounterFont = new FontFamily("Bahnschrift, Segoe UI");
         internal static readonly FontFamily DisplayFont = new FontFamily("Georgia, Segoe UI");
         private static readonly string[] clockNumbers = Enumerable.Range(0, 60)
@@ -323,13 +334,15 @@ namespace NghiLe
         private Settings config;
         private readonly Border glass;
         private readonly Grid surface;
-        private readonly Border inlay = new Border { Margin = new Thickness(4), BorderThickness = new Thickness(1),
+        private readonly Border inlay = new Border { Margin = new Thickness(WidgetSize.FrameInset), BorderThickness = new Thickness(1),
             IsHitTestVisible = false };
         private HolidayPalette currentPalette = Palette(null);
         private SettingsWindow settingsWindow;
         private ResourceDictionary settingsTheme;
         private DateTime? completedReminderDay;
         private readonly HolidayScene holidayScene = new HolidayScene();
+        private readonly HashSet<string> greetedOccasions = new HashSet<string>();
+        private DateTime greetedDay;
         private readonly Grid face = new Grid { IsHitTestVisible = false };
         private readonly StackPanel greeting = new StackPanel { IsHitTestVisible = false, Visibility = Visibility.Collapsed,
             VerticalAlignment = VerticalAlignment.Center };
@@ -415,8 +428,8 @@ namespace NghiLe
             surface = new Grid { ClipToBounds = true };
             glass = new Border { BorderThickness = new Thickness(1), Child = surface };
             Content = new Viewbox { Stretch = Stretch.Uniform, Child = glass };
-            surface.Children.Add(holidayScene);
             surface.Children.Add(inlay);
+            surface.Children.Add(holidayScene);
             BuildFace();
             BuildControls();
             surface.Children.Add(dimLayer);
@@ -659,6 +672,7 @@ namespace NghiLe
                 if (IsVisible) UpdateClock();
                 if (!IsCompanion)
                 {
+                    if (countdownTimer != null) countdownTimer.Refresh();
                     completedReminderDay = null;
                     CheckReminders();
                 }
@@ -733,6 +747,7 @@ namespace NghiLe
             double dy = Height - size.Height * config.Scale;
             Width = size.Width * config.Scale;
             Height = size.Height * config.Scale;
+            if (timerWindow != null) timerWindow.UpdateDefaultCompactSize(DefaultTimerCompactSize());
             if (keepCorner && (dx != 0 || dy != 0))
             {
                 Left += dx;
@@ -828,8 +843,8 @@ namespace NghiLe
             var palette = currentPalette;
             var caption = ColorBrush(palette.Ink);
             var small = ColorBrush(palette.Accent);
-            glass.BorderBrush = new SolidColorBrush(Tint(palette.Accent, .70));
-            inlay.BorderBrush = new SolidColorBrush(Tint(palette.Accent, .31));
+            glass.BorderBrush = new SolidColorBrush(Tint(palette.Accent, WidgetSize.OuterFrameOpacity));
+            inlay.BorderBrush = new SolidColorBrush(Tint(palette.Accent, WidgetSize.InnerFrameOpacity));
             year.Foreground = caption;
             dayUnit.Foreground = small;
             dateStatus.Foreground = small;
@@ -855,9 +870,28 @@ namespace NghiLe
             }
             ApplyGlass();
             ApplyPinPalette();
+            ApplySettingsPalette();
             ApplyTimerPalette();
             holidayScene.ShowTheme(theme, config.ApricotNewYear, config.Use3D);
             UpdateMotion();
+        }
+
+        private ResourceDictionary EnsureSettingsTheme()
+        {
+            if (settingsTheme == null)
+            {
+                settingsTheme = PanelPage.LoadTheme();
+                ApplySettingsPalette();
+            }
+            return settingsTheme;
+        }
+
+        private void ApplySettingsPalette()
+        {
+            if (settingsTheme == null) return;
+            var palette = currentPalette;
+            PanelPage.ApplyPalette(settingsTheme, Tint(palette.From, 1), Tint(palette.Middle, 1),
+                Tint(palette.To, 1), Tint(palette.Ink, 1), Tint(palette.Accent, 1));
         }
 
         private void BuildFace()
@@ -908,11 +942,11 @@ namespace NghiLe
         {
             bool horizontal = config.Horizontal;
             var size = WidgetSize.Clock(horizontal);
-            double radius = horizontal ? 14 : 18;
+            double radius = horizontal ? WidgetSize.HorizontalCornerRadius : 18;
             glass.Width = size.Width;
             glass.Height = size.Height;
             glass.CornerRadius = new CornerRadius(radius);
-            inlay.CornerRadius = new CornerRadius(radius - 5);
+            inlay.CornerRadius = new CornerRadius(radius - WidgetSize.InnerCornerOffset);
             surface.Clip = new RectangleGeometry(new Rect(0, 0, size.Width - 2, size.Height - 2), radius - 1, radius - 1);
             ApplyGlass();
 
@@ -1055,8 +1089,13 @@ namespace NghiLe
 
             int index = Array.FindIndex(choices, item => item.Id == current.Value.Id);
             int next = ((index + steps) % choices.Length + choices.Length) % choices.Length;
+            var previousArtwork = holidayScene.CaptureBrowseArtwork();
             config.DisplayedOccurrenceKey = choices[next].Key;
             TickClock();
+            holidayScene.PlayBrowseTransition(previousArtwork, steps);
+            if (previousArtwork != null && holidayScene.IsAnimating && !celebrating)
+                RevealLabel(titleLabel, HolidayScene.BrowseMilliseconds, 0, Math.Sign(steps) * 4, false,
+                    HolidayScene.BrowseFramesPerSecond);
             ScheduleSave();
             return true;
         }
@@ -1106,7 +1145,11 @@ namespace NghiLe
             bool showGreeting = greetingTitle != null;
             bool themeChanged = theme != displayedTheme || unavailable != unavailableStatus;
             bool targetChanged = target != displayedTarget || themeChanged || name != displayedName;
-            if (!targetChanged && !unitChanged && !pinLayoutChanged && seconds == displayedSeconds && celebrating == showGreeting) return;
+            if (!targetChanged && !unitChanged && !pinLayoutChanged && seconds == displayedSeconds && celebrating == showGreeting)
+            {
+                PlayOccasionEntrance(occurrence, local, seconds);
+                return;
+            }
 
             bool dateChanged = targetChanged || (seconds == 0) != (displayedSeconds == 0);
             bool quantityChanged = targetChanged || unitChanged || seconds / 86400 != displayedSeconds / 86400;
@@ -1142,7 +1185,10 @@ namespace NghiLe
             {
                 var quantity = CountdownUnits.Measure(unit, day, seconds);
                 displayedExtraDays = quantity.ExtraDays;
-                SetNumber(days, quantity.WholeUnits.ToString(CultureInfo.InvariantCulture));
+                var number = quantity.WholeUnits.ToString(CultureInfo.InvariantCulture);
+                if (!targetChanged && !unitChanged && !showGreeting && days.Text != number && holidayScene.IsAnimating)
+                    RevealLabel(days, 250, 0, 3, true);
+                SetNumber(days, number);
             }
             SetNumber(time[0], clockNumbers[seconds / 3600 % 24]);
             SetNumber(time[1], clockNumbers[seconds / 60 % 60]);
@@ -1151,6 +1197,7 @@ namespace NghiLe
                 dateStatus.Text = seconds == 0 ? (theme == HolidayTheme.LunarNewYear ? "Tết này đã đến" : "Hôm nay") :
                     day.ToString("dd/MM/yyyy") + " · Giờ Việt Nam";
             if (quantityChanged || dateChanged) UpdateDayPresentation();
+            PlayOccasionEntrance(occurrence, local, seconds);
         }
 
         private static string GreetingFor(HolidayTheme? theme)
@@ -1170,6 +1217,7 @@ namespace NghiLe
         private void UpdateGreeting(string title, HolidayTheme? theme, DateTimeOffset? target, DateTimeOffset now)
         {
             celebrating = title != null;
+            ClearLabelMotion(greeting);
             if (celebrating)
             {
                 greetingText.Text = title;
@@ -1184,6 +1232,62 @@ namespace NghiLe
             face.Visibility = celebrating ? Visibility.Hidden : Visibility.Visible;
             holidayScene.SetCelebration(celebrating);
             UpdateMotion();
+        }
+
+        private void PlayOccasionEntrance(HolidayOccurrence? occurrence, DateTimeOffset local, long seconds)
+        {
+            if (seconds != 0 || !occurrence.HasValue || (!celebrating && occurrence.Value.Theme != HolidayTheme.NewYear) ||
+                !IsVisible) return;
+            if (greetedDay != local.Date)
+            {
+                greetedDay = local.Date;
+                greetedOccasions.Clear();
+            }
+            if (!greetedOccasions.Add(occurrence.Value.Key) || !holidayScene.IsAnimating) return;
+            holidayScene.PlayOccasionEntrance();
+            if (celebrating) RevealLabel(greeting, 420, 320, 3, false);
+        }
+
+        private static void RevealLabel(FrameworkElement label, int milliseconds, int delay, double offset, bool flip,
+            int framesPerSecond = HolidayScene.FramesPerSecond)
+        {
+            var duration = TimeSpan.FromMilliseconds(milliseconds);
+            var begin = TimeSpan.FromMilliseconds(delay);
+            var easing = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            var fade = new DoubleAnimationUsingKeyFrames { Duration = begin + duration, FillBehavior = FillBehavior.Stop };
+            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(delay > 0 ? 0 : .14, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            if (delay > 0) fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(begin)));
+            fade.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(begin + duration), easing));
+            Timeline.SetDesiredFrameRate(fade, framesPerSecond);
+            label.BeginAnimation(OpacityProperty, fade);
+
+            var slide = new TranslateTransform();
+            var transforms = new TransformGroup();
+            if (flip)
+            {
+                var turn = new ScaleTransform(1, 1);
+                transforms.Children.Add(turn);
+                var open = new DoubleAnimation(.45, 1, duration) { EasingFunction = easing, FillBehavior = FillBehavior.Stop };
+                Timeline.SetDesiredFrameRate(open, framesPerSecond);
+                turn.BeginAnimation(ScaleTransform.ScaleYProperty, open);
+                label.RenderTransformOrigin = new Point(.5, .5);
+            }
+            transforms.Children.Add(slide);
+            label.RenderTransform = transforms;
+            var shift = new DoubleAnimation(offset, 0, duration)
+                { BeginTime = begin, EasingFunction = easing, FillBehavior = FillBehavior.Stop };
+            Timeline.SetDesiredFrameRate(shift, framesPerSecond);
+            shift.Completed += (s, e) =>
+            {
+                if (label.RenderTransform == transforms) label.RenderTransform = Transform.Identity;
+            };
+            slide.BeginAnimation(TranslateTransform.YProperty, shift);
+        }
+
+        private static void ClearLabelMotion(FrameworkElement label)
+        {
+            label.BeginAnimation(OpacityProperty, null);
+            label.RenderTransform = Transform.Identity;
         }
 
         private static void SetNumber(TextBlock view, string value)
@@ -1661,8 +1765,7 @@ namespace NghiLe
             wheelRemainder = 0;
             if (settingsWindow == null)
             {
-                if (settingsTheme == null) settingsTheme = PanelPage.LoadTheme();
-                settingsWindow = new SettingsWindow(this, config, settingsTheme, () =>
+                settingsWindow = new SettingsWindow(this, config, EnsureSettingsTheme(), () =>
                     {
                         completedReminderDay = null;
                         PrunePins();
@@ -1782,7 +1885,17 @@ namespace NghiLe
         private FrameworkElement CreateMusic(ResourceDictionary theme)
         {
             if (playlist == null)
-                playlist = new Playlist(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nhac"));
+            {
+                playlist = new Playlist(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nhac"), config.MusicVolume)
+                { Shuffle = config.MusicShuffle, RepeatOne = config.MusicRepeatOne };
+                playlist.PreferencesChanged += () =>
+                {
+                    config.MusicVolume = playlist.Volume;
+                    config.MusicShuffle = playlist.Shuffle;
+                    config.MusicRepeatOne = playlist.RepeatOne;
+                    ScheduleSave();
+                };
+            }
             music = new MusicView(playlist, theme);
             return music;
         }
@@ -1795,6 +1908,10 @@ namespace NghiLe
         private void UpdateMotion()
         {
             holidayScene.SetMotion(WidgetPower.CanAnimate(config, onBattery, IsVisible));
+            if (holidayScene.IsAnimating) return;
+            ClearLabelMotion(titleLabel);
+            ClearLabelMotion(days);
+            ClearLabelMotion(greeting);
         }
 
         private bool CheckCountdownUnits()
@@ -1910,7 +2027,25 @@ namespace NghiLe
             if (config.PersonalDates.Length != 1) return 101;
             click("DeletePersonalDate");
             click("ConfirmDeletePersonalDate");
-            return config.PersonalDates.Length == 0 && file.Read().PersonalDates.Length == 0 ? 0 : 102;
+            if (config.PersonalDates.Length != 0 || file.Read().PersonalDates.Length != 0) return 102;
+            var calendar = (ComboBox)LogicalTreeHelper.FindLogicalNode(page, "PersonalDateCalendar");
+            var lunarMonth = (ComboBox)LogicalTreeHelper.FindLogicalNode(page, "PersonalDateLunarMonth");
+            var shortMonth = (ComboBox)LogicalTreeHelper.FindLogicalNode(page, "PersonalDateShortMonth");
+            calendar.SelectedIndex = 1;
+            lunarMonth.SelectedIndex = 2;
+            day.SelectedIndex = 30;
+            month.SelectedIndex = 2;
+            shortMonth.SelectedIndex = 1;
+            name.Text = "Ngày giỗ";
+            click("SavePersonalDate");
+            var lunar = file.Read().PersonalDates.Single();
+            if (!lunar.IsLunar || lunar.Day != 30 || lunar.Month != 2 || !lunar.SkipShortLunarMonth ||
+                lunar.LunarMonthMode != LunarMonthMode.Both) return 169;
+            click("EditPersonalDate");
+            if (calendar.SelectedIndex != 1 || lunarMonth.SelectedIndex != 2 || shortMonth.SelectedIndex != 1) return 170;
+            click("DeletePersonalDate");
+            click("ConfirmDeletePersonalDate");
+            return config.PersonalDates.Length == 0 ? 0 : 171;
         }
 
         private int CheckQuickBrowse()
@@ -1931,6 +2066,7 @@ namespace NghiLe
                     glass.RaiseEvent(wheel);
                     var chosen = displayedTarget;
                     if (!wheel.Handled || !chosen.HasValue || chosen == primary) return 132;
+                    if (holidayScene.IsAnimating && !holidayScene.IsBrowsing) return 177;
                     foreach (int offset in new[] { 100, 260 })
                     {
                         var burst = new MouseWheelEventArgs(Mouse.PrimaryDevice, unchecked(timestamp + offset), -120)
@@ -1952,6 +2088,7 @@ namespace NghiLe
                         if (displayedTarget != chosen) return 144;
                         settingsWindow.Close();
                         HideWidget();
+                        if (holidayScene.IsBrowsing) return 178;
                         ShowWidget();
                         var saved = HolidayCountdown.Find(file.Read(), DateTimeOffset.UtcNow);
                         if (!saved.HasValue || saved.Value.Date != chosen || displayedTarget != chosen) return 145;
@@ -2149,6 +2286,44 @@ namespace NghiLe
             return 0;
         }
 
+        private bool CheckSettingsPalette()
+        {
+            var previous = config.SelectedHolidays;
+            var now = new DateTimeOffset(2026, 12, 27, 8, 0, 0, HolidayCountdown.VietnamOffset);
+            var header = (TextBlock)LogicalTreeHelper.FindLogicalNode(settingsWindow, "OccurrenceStatus");
+            var upcoming = (TabItem)LogicalTreeHelper.FindLogicalNode(settingsWindow, "UpcomingTab");
+            var tabs = ItemsControl.ItemsControlFromItemContainer(upcoming) as TabControl;
+            var holidayTab = (TabItem)tabs.SelectedItem;
+            try
+            {
+                config.SelectedHolidays = new[] { HolidaySetting.NewYear };
+                UpdateClock(now);
+                if (((SolidColorBrush)settingsWindow.Background).Color != Tint(Palette(HolidayTheme.NewYear).To, 1) ||
+                    ((SolidColorBrush)header.Foreground).Color != ((SolidColorBrush)dayUnit.Foreground).Color ||
+                    ((SolidColorBrush)holidayTab.Foreground).Color != ((SolidColorBrush)dayUnit.Foreground).Color) return false;
+
+                upcoming.IsSelected = true;
+                settingsWindow.UpdateLayout();
+                var page = (FrameworkElement)((ScrollViewer)upcoming.Content).Content;
+                var heading = LogicalTreeHelper.FindLogicalNode(page, "SwitchUpcomingView") as Button;
+                if (heading == null || ((SolidColorBrush)heading.Foreground).Color != ((SolidColorBrush)year.Foreground).Color)
+                    return false;
+
+                config.SelectedHolidays = new[] { HolidaySetting.LunarNewYear };
+                UpdateClock(now);
+                return ((SolidColorBrush)settingsWindow.Background).Color == Tint(Palette(HolidayTheme.LunarNewYear).To, 1) &&
+                    ((SolidColorBrush)heading.Foreground).Color == ((SolidColorBrush)year.Foreground).Color &&
+                    ((SolidColorBrush)header.Foreground).Color == ((SolidColorBrush)dayUnit.Foreground).Color;
+            }
+            finally
+            {
+                config.SelectedHolidays = previous;
+                holidayTab.IsSelected = true;
+                UpdateClock();
+                settingsWindow.UpdateLayout();
+            }
+        }
+
         internal int CheckWindowLifecycle()
         {
             if (!IsVisible || !AllowsTransparency || ShowInTaskbar || !tray.Visible ||
@@ -2229,6 +2404,15 @@ namespace NghiLe
             UpdateLayout();
             UpdateClock(cultureDay);
             if (!celebrating || greetingText.Text != HolidaySetting.VietnamCultureDayName || greetingDetail.Text != "24/11") return 80;
+            var greetingEntrance = greeting.RenderTransform;
+            if (ReferenceEquals(greetingEntrance, Transform.Identity)) return 172;
+            UpdateClock(cultureDay.AddMinutes(1));
+            if (!ReferenceEquals(greetingEntrance, greeting.RenderTransform)) return 173;
+            config.Motion = false;
+            UpdateMotion();
+            if (!ReferenceEquals(greeting.RenderTransform, Transform.Identity) || greeting.Opacity != 1) return 174;
+            config.Motion = true;
+            UpdateMotion();
             UpdateClock(cultureDay.AddDays(1));
             if (celebrating || displayedTarget != cultureDay.AddYears(1)) return 81;
             config.SelectedHolidays = new string[0];
@@ -2265,6 +2449,7 @@ namespace NghiLe
             if (settingsWindow.ActualWidth < settingsWindow.MinWidth) return 38;
             if (Math.Abs(ActualWidth - 120) > 1 || Math.Abs(ActualHeight - 150) > 1) return 56;
             if (widgetPosition != new Point(Left, Top)) return 57;
+            if (!CheckSettingsPalette()) return 182;
             var occurrenceStatus = (TextBlock)LogicalTreeHelper.FindLogicalNode(settingsWindow, "OccurrenceStatus");
             var occurrenceDate = (TextBlock)LogicalTreeHelper.FindLogicalNode(settingsWindow, "OccurrenceDate");
             UpdateClock(reference);
@@ -2324,6 +2509,8 @@ namespace NghiLe
             var lastPlaylist = playlist;
             settingsWindow.Close();
             UpdateLayout();
+            if (glass.BorderBrush == null || glass.BorderBrush == Brushes.Transparent ||
+                inlay.BorderBrush == null || inlay.Visibility != Visibility.Visible) return 175;
             if (settingsWindow != null || music != null || optionsPage != null || playlist != lastPlaylist ||
                 Math.Abs(ActualWidth - 216) > 1 || Math.Abs(ActualHeight - 50.4) > 1 || !holidayScene.IsAnimating) return 50;
             var horizontalScale = WidgetSize.FromDrag(.6, 144, 33.6, true);
@@ -2454,6 +2641,47 @@ namespace NghiLe
             var date = new DateTimeOffset(2027, 2, 8, 0, 0, 0, offset);
             var occurrence = HolidayCountdown.Find(settings, date);
             return occurrence.HasValue && occurrence.Value.Theme == HolidayTheme.PersonalDay && occurrence.Value.Name == "Kỷ niệm";
+        }
+
+        private static bool CheckLunarPersonalCalendar()
+        {
+            var offset = HolidayCountdown.VietnamOffset;
+            var entry = new PersonalDate { Id = Guid.NewGuid(), Name = "Ngày âm", Enabled = true, IsLunar = true, Day = 1, Month = 1 };
+            var settings = new Settings { SelectedHolidays = new string[0], PersonalDates = new[] { entry } };
+            var tet = new DateTimeOffset(2027, 2, 6, 0, 0, 0, offset);
+            if (HolidayCountdown.Find(settings, tet.AddDays(-1)).Value.Date != tet ||
+                HolidayCountdown.Find(settings, tet.AddHours(23)).Value.Date != tet ||
+                HolidayCountdown.Find(settings, tet.AddDays(1)).Value.Date != new DateTimeOffset(2028, 1, 26, 0, 0, 0, offset)) return false;
+            entry.Month = 12;
+            if (HolidayCountdown.NextPersonalDate(entry, tet.AddMonths(-1)).Value.Date != new DateTime(2027, 1, 8)) return false;
+            entry.Month = 5;
+            entry.LunarMonthMode = LunarMonthMode.Both;
+            var both = VietnameseCalendar.Occurrences(entry, new DateTime(2028, 5, 1), new DateTime(2028, 7, 1)).ToArray();
+            if (!both.SequenceEqual(new[] { new DateTime(2028, 5, 24), new DateTime(2028, 6, 23) })) return false;
+            entry.LunarMonthMode = LunarMonthMode.LeapOnly;
+            if (VietnameseCalendar.Occurrences(entry, new DateTime(2028, 1, 1), new DateTime(2028, 12, 31)).Single() != both[1]) return false;
+            entry.LunarMonthMode = LunarMonthMode.Regular;
+            if (VietnameseCalendar.Occurrences(entry, new DateTime(2028, 1, 1), new DateTime(2028, 12, 31)).Single() != both[0]) return false;
+            entry.Month = 2;
+            entry.Day = 30;
+            entry.SkipShortLunarMonth = false;
+            var from = new DateTime(2026, 3, 1);
+            var until = new DateTime(2026, 4, 30);
+            if (VietnameseCalendar.Occurrences(entry, from, until).Single() != new DateTime(2026, 4, 16)) return false;
+            entry.SkipShortLunarMonth = true;
+            if (VietnameseCalendar.Occurrences(entry, from, until).Any()) return false;
+            if (HolidayCountdown.NextPersonalDate(entry, new DateTimeOffset(2037, 1, 1, 0, 0, 0, offset)).HasValue) return false;
+            if (!PersonalDate.IsValidDay(2, 30, true) || PersonalDate.IsValidDay(2, 31, true)) return false;
+            settings.ReminderDays[entry.Id.ToString("N")] = 1;
+            entry.Month = entry.Day = 1;
+            var due = OccasionReminders.Due(settings, tet.AddDays(-1).AddHours(9).ToUniversalTime());
+            if (due.Count != 1 || due.Single().Value.Date != tet) return false;
+            // Deserialize old entries as solar dates and retain lunar policies across persistence.
+            var json = new JavaScriptSerializer();
+            var old = json.Deserialize<PersonalDate>("{\"Day\":15,\"Month\":12,\"Name\":\"Cũ\"}");
+            var restored = json.Deserialize<PersonalDate>(json.Serialize(entry));
+            return !old.IsLunar && restored.IsLunar && restored.SkipShortLunarMonth &&
+                restored.LunarMonthMode == entry.LunarMonthMode && restored.Id == entry.Id;
         }
 
         private static bool CheckOccasionReminders()
@@ -2593,10 +2821,13 @@ namespace NghiLe
             string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NghiLe-backup-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                var date = new PersonalDate { Id = Guid.NewGuid(), Name = "Kỷ niệm", Day = 10, Month = 3, Enabled = true };
+                var date = new PersonalDate { Id = Guid.NewGuid(), Name = "Kỷ niệm", Day = 10, Month = 3, Enabled = true,
+                    IsLunar = true, LunarMonthMode = LunarMonthMode.LeapOnly, SkipShortLunarMonth = true };
                 var original = new Settings { Scale = 1.15, Horizontal = true, Glass = 88, X = 250, Y = 120,
                     Motion = false, PauseOnBattery = true, DimOnSchedule = true, DimFromHour = 20, DimUntilHour = 8,
                     PersonalDates = new[] { date }, PinnedOccasionIds = new[] { date.Id.ToString("N") } };
+                original.MusicVolume = .25;
+                original.MusicShuffle = original.MusicRepeatOne = true;
                 original.ReminderDays[date.Id.ToString("N")] = 7;
                 original.DeliveredReminders = new[] { "local history" };
                 var widgetId = Guid.NewGuid();
@@ -2609,6 +2840,9 @@ namespace NghiLe
                     restored.Scale != 1.15 || !restored.Horizontal || restored.Glass != 88 || restored.Motion ||
                     !restored.PauseOnBattery || !restored.DimOnSchedule || restored.DimFromHour != 20 ||
                     restored.DimUntilHour != 8 || restored.X.HasValue || restored.DeliveredReminders.Length != 0) return false;
+                if (!restored.PersonalDates[0].IsLunar || !restored.PersonalDates[0].SkipShortLunarMonth ||
+                    restored.PersonalDates[0].LunarMonthMode != LunarMonthMode.LeapOnly ||
+                    restored.MusicVolume != .25 || !restored.MusicShuffle || !restored.MusicRepeatOne) return false;
                 if (restored.AdditionalWidgets.Length != 1 || restored.AdditionalWidgets[0].Id != widgetId ||
                     restored.AdditionalWidgets[0].X.HasValue || restored.AdditionalWidgets[0].OccasionId != date.Id.ToString("N")) return false;
                 var local = new Settings { X = 64, Y = 32, SettingsWidth = 710, DeliveredReminders = new[] { "delivery" },
@@ -2652,6 +2886,7 @@ namespace NghiLe
             if (!CheckUnits()) return 87;
             if (!CheckLunarMonths()) return 141;
             if (!CheckPersonalCalendar()) return 92;
+            if (!CheckLunarPersonalCalendar()) return 168;
             if (!CheckOccasionReminders()) return 111;
             if (!CheckTaskbarRoute()) return 125;
             if (!CheckPetMotion()) return 131;

@@ -289,7 +289,6 @@ namespace NghiLe
         private void OpenCompanionSettings()
         {
             if (companionSettings != null) { companionSettings.Activate(); return; }
-            if (host.settingsTheme == null) host.settingsTheme = PanelPage.LoadTheme();
             var window = new Window
             {
                 Owner = this, Title = "Cài đặt · " + Title, Width = 382, SizeToContent = SizeToContent.Height,
@@ -297,7 +296,7 @@ namespace NghiLe
                 ShowInTaskbar = false, UseLayoutRounding = true, FontFamily = new FontFamily("Segoe UI")
             };
             companionSettings = window;
-            window.Resources.MergedDictionaries.Add(host.settingsTheme);
+            window.Resources.MergedDictionaries.Add(EnsureSettingsTheme());
             window.Background = (Brush)window.FindResource("PanelCanvas");
             var fields = new StackPanel { Margin = new Thickness(16, 12, 16, 14) };
             window.Content = fields;
