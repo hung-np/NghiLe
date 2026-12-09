@@ -47,13 +47,16 @@ namespace NghiLe
             header.Children.Add(switchView);
             header.Children.Add(PanelPage.SectionHeading("Dịp sắp tới", this, 0));
             Children.Add(header);
-            var hint = Label("Nhắc từ 9:00 theo giờ Việt Nam khi Nghỉ Lễ đang chạy, kể cả khi widget ẩn.", 13, "PanelMuted");
-            hint.Margin = new Thickness(0, 0, 0, 12);
-            Children.Add(hint);
+            var overview = new StackPanel();
             pinSummary = Label("", 13, "PanelGold");
-            pinSummary.Margin = new Thickness(0, 0, 0, 8);
+            pinSummary.FontWeight = FontWeights.SemiBold;
+            pinSummary.Margin = new Thickness(0, 0, 0, 4);
             AutomationProperties.SetLiveSetting(pinSummary, AutomationLiveSetting.Polite);
-            Children.Add(pinSummary);
+            overview.Children.Add(pinSummary);
+            overview.Children.Add(Label("Nhắc từ 9:00 theo giờ Việt Nam khi Nghỉ Lễ đang chạy, kể cả khi widget ẩn.", 13, "PanelMuted"));
+            Children.Add(new Border { Child = overview, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 0, 0, 12), BorderThickness = new Thickness(1),
+                Background = BrushFor("PanelRail"), BorderBrush = BrushFor("PanelDivider") });
             Children.Add(unavailablePins);
             status = Label("", 13, "PanelError");
             status.Margin = new Thickness(0, 0, 0, 8);
@@ -100,16 +103,32 @@ namespace NghiLe
         {
             string date = occasion.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
             var personal = settings.PersonalDates.FirstOrDefault(entry => entry.Id.ToString("N") == occasion.Id);
-            if (personal != null && personal.IsLunar)
-                date += " · " + VietnameseCalendar.Convert(occasion.Date.Date).Description;
+            string lunar = personal != null && personal.IsLunar ? VietnameseCalendar.Convert(occasion.Date.Date).Description : "";
+            if (lunar.Length > 0) date += " · " + lunar;
+            bool current = occasion.Date.Date <= LocalDay && LocalDay <= occasion.LastDay.Date;
             string countdown = OccasionReminders.CountdownLabel(occasion, LocalDay);
             var title = Label(occasion.Name, 15, "PanelInk");
             title.FontWeight = FontWeights.SemiBold;
-            var when = Label(date + "  ·  " + countdown, 13, "PanelMuted");
+            string year = occasion.Date.ToString("yyyy", CultureInfo.InvariantCulture);
+            var when = Label(countdown + " · " + year + (lunar.Length > 0 ? " · " + lunar : ""), 12,
+                current ? "PanelGold" : "PanelMuted");
             when.Margin = new Thickness(0, 3, 0, 0);
             var detail = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             detail.Children.Add(title);
             detail.Children.Add(when);
+
+            var day = Label(occasion.Date.ToString("dd", CultureInfo.InvariantCulture), 22, "PanelInk");
+            day.FontFamily = Widget.CounterFont;
+            day.TextAlignment = TextAlignment.Center;
+            var month = Label(occasion.Date.ToString("'Thg' M", CultureInfo.InvariantCulture), 10, "PanelMuted");
+            month.TextAlignment = TextAlignment.Center;
+            var dateLabels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            dateLabels.Children.Add(day);
+            dateLabels.Children.Add(month);
+            var dateTile = new Border { Child = dateLabels, Width = 46, MinHeight = 47, CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1), BorderBrush = BrushFor(current ? "PanelGold" : "PanelDivider"),
+                Background = BrushFor("PanelInset"), Margin = new Thickness(0, 0, 10, 0), ToolTip = date };
+            AutomationProperties.SetName(dateTile, date);
 
             var picker = new ComboBox { Name = "OccasionReminder", Width = 138, MinHeight = 32, FontSize = 13,
                 MaxDropDownHeight = 180, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
@@ -139,6 +158,8 @@ namespace NghiLe
 
             var pin = CreatePinButton(occasion.Id, occasion.Name);
             var row = new DockPanel();
+            DockPanel.SetDock(dateTile, Dock.Left);
+            row.Children.Add(dateTile);
             DockPanel.SetDock(pin, Dock.Right);
             row.Children.Add(pin);
             DockPanel.SetDock(picker, Dock.Right);
@@ -146,10 +167,9 @@ namespace NghiLe
             row.Children.Add(detail);
             return new Border
             {
-                Child = row, Background = BrushFor("PanelField"),
-                BorderBrush = BrushFor(occasion.Date.Date <= LocalDay && LocalDay <= occasion.LastDay.Date ? "PanelGold" : "PanelDivider"),
-                BorderThickness = new Thickness(3, 0, 0, 0), CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 5)
+                Child = row, Background = BrushFor(current ? "PanelSelected" : "PanelRail"),
+                BorderBrush = BrushFor(current ? "PanelLine" : "PanelDivider"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 7, 9, 7), Margin = new Thickness(0, 0, 0, 7)
             };
         }
 

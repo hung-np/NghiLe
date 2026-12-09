@@ -53,21 +53,21 @@ namespace NghiLe
             new Point(91, 25), new Point(100, 31), new Point(88, 37), new Point(106, 43)
         };
 
-        private void DrawHolidayArtwork(DrawingContext drawing, HolidayTheme holiday, double phase, bool horizontal)
+        private void DrawHolidayArtwork(DrawingContext drawing, HolidayTheme holiday, double phase, bool horizontal, bool animate)
         {
             switch (holiday)
             {
                 case HolidayTheme.Reunification:
                     drawing.DrawDrawing(Palace.Value);
-                    if (moving) DrawPalaceLight(drawing, phase);
-                    DrawWavingFlag(drawing, PalaceFlag.Value, 64, 15, phase, 4);
+                    if (animate) DrawPalaceLight(drawing, phase);
+                    DrawWavingFlag(drawing, PalaceFlag.Value, 64, 15, phase, 4, animate);
                     break;
                 case HolidayTheme.LabourDay:
                     drawing.DrawDrawing(Workers.Value);
-                    if (moving) drawing.PushTransform(new RotateTransform(phase * 360, GearHub.X, GearHub.Y));
+                    if (animate) drawing.PushTransform(new RotateTransform(phase * 360, GearHub.X, GearHub.Y));
                     drawing.DrawDrawing(WorkersGear.Value);
-                    if (moving) drawing.Pop();
-                    if (moving)
+                    if (animate) drawing.Pop();
+                    if (animate)
                     {
                         drawing.PushOpacity(.36 + .32 * Math.Pow(Math.Cos(phase * 24 * Math.PI), 2));
                         drawing.DrawEllipse(AmberGlow, null, new Point(GearHub.X + 11, GearHub.Y - 12), 10, 6);
@@ -76,49 +76,49 @@ namespace NghiLe
                     break;
                 case HolidayTheme.NationalDay:
                     drawing.DrawDrawing(BaDinh.Value);
-                    DrawWavingFlag(drawing, NationalFlag.Value, 29, 24, phase, 14);
+                    DrawWavingFlag(drawing, NationalFlag.Value, 29, 24, phase, 14, animate);
                     break;
                 case HolidayTheme.VietnamCultureDay:
                     drawing.DrawDrawing(OperaHouse.Value);
-                    DrawOperaLights(drawing, EntranceSeconds);
+                    DrawOperaLights(drawing, animate ? EntranceSeconds : double.PositiveInfinity);
                     break;
                 case HolidayTheme.MidAutumn:
                     drawing.DrawDrawing(Moon.Value);
-                    if (moving) drawing.PushTransform(new TranslateTransform(Math.Sin(phase * 2 * Math.PI) * 9, 0));
+                    if (animate) drawing.PushTransform(new TranslateTransform(Math.Sin(phase * 2 * Math.PI) * 9, 0));
                     drawing.DrawDrawing(MoonClouds.Value);
-                    if (moving) drawing.Pop();
-                    if (horizontal) DrawHarvestForeground(drawing, phase);
+                    if (animate) drawing.Pop();
+                    if (horizontal) DrawHarvestForeground(drawing, phase, animate);
                     break;
                 case HolidayTheme.Christmas:
                     drawing.DrawDrawing(Pine.Value);
-                    DrawChristmasLights(drawing, phase, moving, celebrating);
-                    if (moving && !compact && !horizontal) DrawSnowfall(drawing, phase);
+                    DrawChristmasLights(drawing, phase, animate, celebrating);
+                    if (animate && !compact && !horizontal) DrawSnowfall(drawing, phase);
                     break;
                 case HolidayTheme.LunarNewYear:
                     drawing.DrawDrawing(NewYearOrnament.Value);
-                    if (celebrating) DrawNewYearSparks(drawing, moving ? phase : .22);
-                    else if (moving) DrawFloatingLights(drawing, phase, 17, 98, 18, GoldSpark, 6);
+                    if (celebrating) DrawNewYearSparks(drawing, animate ? phase : .22);
+                    else if (animate) DrawFloatingLights(drawing, phase, 17, 98, 18, GoldSpark, 6);
                     if (apricotNewYear)
                     {
-                        double movement = moving ? 3.2 * SpringGust(phase) : 0;
+                        double movement = animate ? 3.2 * SpringGust(phase) : 0;
                         drawing.PushTransform(new RotateTransform(movement, 125, 13));
                         drawing.DrawDrawing(ApricotBranch.Value);
                         for (int i = 0; i < ApricotHooks.Length; i++)
                         {
                             var hook = ApricotHooks[i];
-                            double sway = moving ? SpringGust((phase + .99 - i * .025) % 1) * (10 - i * .8) : 0;
+                            double sway = animate ? SpringGust((phase + .99 - i * .025) % 1) * (10 - i * .8) : 0;
                             DrawHangingEnvelope(drawing, hook.X, hook.Y, ApricotRestAngles[i] + sway);
                         }
                         drawing.Pop();
-                        if (moving) DrawApricotPetals(drawing, phase);
+                        if (animate) DrawApricotPetals(drawing, phase);
                     }
-                    else PeachScene.Draw(drawing, phase, moving, horizontal);
+                    else PeachScene.Draw(drawing, phase, animate, horizontal);
                     if (horizontal) drawing.DrawDrawing(apricotNewYear ? RolledRiceCake.Value : SquareRiceCake.Value);
                     break;
             }
         }
 
-        private void DrawVerticalForeground(DrawingContext drawing, HolidayTheme holiday, double phase)
+        private void DrawVerticalForeground(DrawingContext drawing, HolidayTheme holiday, double phase, bool animate)
         {
             double ground = celebrating ? 183 : compact ? 153 : 137;
             if (holiday == HolidayTheme.LunarNewYear)
@@ -137,25 +137,25 @@ namespace NghiLe
                 drawing.Pop();
                 drawing.PushTransform(new TranslateTransform(ActualWidth - 83, ground - 23));
                 drawing.PushTransform(new ScaleTransform(.71, .71));
-                DrawHarvestForeground(drawing, phase);
+                DrawHarvestForeground(drawing, phase, animate);
                 drawing.Pop();
                 drawing.Pop();
             }
         }
 
-        private void DrawHarvestForeground(DrawingContext drawing, double phase)
+        private void DrawHarvestForeground(DrawingContext drawing, double phase, bool animate)
         {
-            double swing = moving ? Math.Sin(phase * 4 * Math.PI) * 15 : 0;
-            if (moving || celebrating)
+            double swing = animate ? Math.Sin(phase * 4 * Math.PI) * 15 : 0;
+            if (animate || celebrating)
             {
-                double pulse = moving ? .74 + .26 * Math.Cos(phase * 4 * Math.PI) : 1;
+                double pulse = animate ? .74 + .26 * Math.Cos(phase * 4 * Math.PI) : 1;
                 drawing.PushOpacity((celebrating ? .86 : .38) * pulse);
                 drawing.DrawEllipse(LanternGlow, null, new Point(52 + swing * .38, 52), 19, 9);
                 drawing.Pop();
             }
             drawing.PushTransform(new RotateTransform(swing, 44, 42));
             drawing.DrawDrawing(Lantern.Value);
-            double follow = moving ? Math.Sin(phase * 4 * Math.PI - .75) * 22 - swing : 0;
+            double follow = animate ? Math.Sin(phase * 4 * Math.PI - .75) * 22 - swing : 0;
             drawing.PushTransform(new RotateTransform(follow, 56, 51));
             drawing.DrawDrawing(LanternTassel.Value);
             drawing.Pop();
@@ -202,13 +202,13 @@ namespace NghiLe
             DrawStar(drawing, new Point(73, 14.8), 3.2, GoldSpark, null);
         }
 
-        private void DrawWavingFlag(DrawingContext drawing, DrawingGroup flag, double poleX, double poleY,
-            double phase, double amplitude)
+        private static void DrawWavingFlag(DrawingContext drawing, DrawingGroup flag, double poleX, double poleY,
+            double phase, double amplitude, bool animate)
         {
-            if (moving)
+            if (animate)
                 drawing.PushTransform(new SkewTransform(0, Math.Sin(phase * 4 * Math.PI) * amplitude, poleX, poleY));
             drawing.DrawDrawing(flag);
-            if (moving) drawing.Pop();
+            if (animate) drawing.Pop();
         }
 
         private static void DrawPalaceLight(DrawingContext drawing, double phase)

@@ -20,6 +20,7 @@ namespace NghiLe
         public bool SkipShortLunarMonth { get; set; }
         public bool Birthday { get; set; }
         public bool Enabled { get; set; }
+        public int? TimeMinutes { get; set; }
 
         internal static bool IsTheme(HolidayTheme? theme)
         {
@@ -38,6 +39,11 @@ namespace NghiLe
                     !string.IsNullOrWhiteSpace(date.Name) && date.Name.Length <= MaxNameLength &&
                     IsValidDay(date.Month, date.Day, date.IsLunar) &&
                     Enum.IsDefined(typeof(LunarMonthMode), date.LunarMonthMode))
+                .Select(date =>
+                {
+                    if (date.TimeMinutes < 0 || date.TimeMinutes >= 1440) date.TimeMinutes = null;
+                    return date;
+                })
                 .GroupBy(date => date.Id)
                 .Select(group => group.First())
                 .ToArray();

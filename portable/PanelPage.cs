@@ -19,10 +19,13 @@ namespace NghiLe
                 return (ResourceDictionary)XamlReader.Load(stream);
         }
 
-        internal static void ApplyPalette(ResourceDictionary theme, Color light, Color middle, Color dark, Color ink, Color accent)
+        internal static void ApplyPalette(ResourceDictionary theme, Color light, Color middle, Color dark, Color ink, Color accent,
+            Color reflection, Color shade)
         {
             // Keep the brush instances used by code-built controls so open pages repaint in place.
             SetColor(theme, "PanelCanvas", dark);
+            SetColor(theme, "PanelRail", Blend(dark, middle, .26));
+            SetColor(theme, "PanelInset", Blend(dark, middle, .38));
             SetColor(theme, "PanelInk", ink);
             SetColor(theme, "PanelMuted", Blend(dark, ink, .75));
             SetColor(theme, "PanelLine", Blend(dark, accent, .57));
@@ -36,10 +39,16 @@ namespace NghiLe
 
             var header = (LinearGradientBrush)theme["PanelCalendar"];
             if (header.IsFrozen) header = header.Clone();
-            SetLiveColor(header.GradientStops[0], GradientStop.ColorProperty, Blend(dark, middle, .55));
-            SetLiveColor(header.GradientStops[1], GradientStop.ColorProperty, middle);
-            SetLiveColor(header.GradientStops[2], GradientStop.ColorProperty, light);
+            SetLiveColor(header.GradientStops[0], GradientStop.ColorProperty, Blend(Blend(dark, shade, .20), middle, .55));
+            SetLiveColor(header.GradientStops[1], GradientStop.ColorProperty, Blend(middle, shade, .18));
+            SetLiveColor(header.GradientStops[2], GradientStop.ColorProperty, Blend(light, reflection, .18));
             if (!ReferenceEquals(theme["PanelCalendar"], header)) theme["PanelCalendar"] = header;
+
+            var glow = (RadialGradientBrush)theme["PanelCalendarGlow"];
+            if (glow.IsFrozen) glow = glow.Clone();
+            SetLiveColor(glow.GradientStops[0], GradientStop.ColorProperty, Color.FromArgb(62, reflection.R, reflection.G, reflection.B));
+            SetLiveColor(glow.GradientStops[1], GradientStop.ColorProperty, Color.FromArgb(0, reflection.R, reflection.G, reflection.B));
+            if (!ReferenceEquals(theme["PanelCalendarGlow"], glow)) theme["PanelCalendarGlow"] = glow;
         }
 
         private static void SetColor(ResourceDictionary theme, string key, Color color)
@@ -68,7 +77,7 @@ namespace NghiLe
             });
         }
 
-        private static Color Blend(Color from, Color to, double amount)
+        internal static Color Blend(Color from, Color to, double amount)
         {
             return Color.FromRgb(
                 (byte)System.Math.Round(from.R + (to.R - from.R) * amount),
@@ -106,9 +115,11 @@ namespace NghiLe
 
         internal static DockPanel SectionHeading(string title, FrameworkElement resources, double topMargin)
         {
-            var heading = new DockPanel { Margin = new Thickness(0, topMargin, 0, 8) };
-            heading.Children.Add(new TextBlock { Text = title, FontSize = 19, FontFamily = Widget.DisplayFont,
-                Foreground = (Brush)resources.FindResource("PanelInk"), Margin = new Thickness(0, 0, 12, 0) });
+            var heading = new DockPanel { Margin = new Thickness(0, topMargin, 0, 10) };
+            var label = new TextBlock { Text = title, FontSize = 21, FontFamily = Widget.DisplayFont,
+                Foreground = (Brush)resources.FindResource("PanelInk"), Margin = new Thickness(0, 0, 14, 0) };
+            System.Windows.Automation.AutomationProperties.SetHeadingLevel(label, System.Windows.Automation.AutomationHeadingLevel.Level2);
+            heading.Children.Add(label);
             heading.Children.Add(new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center,
                 Background = (Brush)resources.FindResource("PanelDivider") });
             return heading;

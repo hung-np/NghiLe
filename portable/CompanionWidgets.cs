@@ -192,7 +192,7 @@ namespace NghiLe
 
         private void HideAllWidgets()
         {
-            if (timerWindow != null) timerWindow.Hide();
+            foreach (var window in timerWindows.Values) window.Hide();
             ChangeCompanionVisibility(() =>
             {
                 foreach (var window in companions.Values.ToArray())
@@ -259,7 +259,9 @@ namespace NghiLe
             Title = host.CompanionTitle(profile);
             if (companionSettings != null) companionSettings.Title = "Cài đặt · " + Title;
             UpdateClock();
-            if (previous.Glass != config.Glass || previous.Use3D != config.Use3D || previous.ApricotNewYear != config.ApricotNewYear)
+            if (previous.MotionV2 != config.MotionV2) ApplyOrientation();
+            if (previous.Glass != config.Glass || previous.Use3D != config.Use3D ||
+                previous.ApricotNewYear != config.ApricotNewYear || previous.MotionV2 != config.MotionV2)
             {
                 ApplyHolidayTheme(displayedTheme);
                 ApplyFaceTypography(compact);

@@ -23,6 +23,11 @@ namespace NghiLe
             data.Version = SettingsFile.SettingsVersion;
             data.X = data.Y = null;
             data.TimerSession = null;
+            data.TimerSessions = null;
+            data.Stopwatch = null;
+            data.TimerAlerts = null;
+            data.TimerHistory = null;
+            data.TimerShortcut = null;
             data.SettingsWidth = SettingsWindow.DefaultWidth;
             data.SettingsHeight = SettingsWindow.DefaultHeight;
             data.DeliveredReminders = new string[0];
@@ -61,11 +66,15 @@ namespace NghiLe
                 object widgets;
                 bool hasWidgets = data.TryGetValue("AdditionalWidgets", out widgets);
                 if (hasWidgets && !(widgets is IList)) return null;
+                object presets;
+                bool hasPresets = data.TryGetValue("TimerPresets", out presets);
+                if (hasPresets && !(presets is IList)) return null;
                 var settings = json.ConvertToType<Settings>(data);
                 var personal = PersonalDate.Normalize(settings.PersonalDates);
                 if (settings.PersonalDates == null || personal.Length != settings.PersonalDates.Length) return null;
                 SettingsFile.Normalize(settings);
                 if (!hasWidgets) settings.AdditionalWidgets = null;
+                if (!hasPresets) settings.TimerPresets = null;
                 return settings;
             }
             catch (IOException) { return null; }
@@ -90,6 +99,8 @@ namespace NghiLe
                 object value;
                 if (!data.TryGetValue(key, out value) || !(value is bool)) return false;
             }
+            object motionVersion;
+            if (data.TryGetValue("MotionV2", out motionVersion) && !(motionVersion is bool)) return false;
             foreach (var key in new[] { "Year", "Glass", "DimFromHour", "DimUntilHour", "CounterMode",
                 "PetAnimal", "PetDelayMinutes", "PetSizePercent" })
             {
@@ -110,6 +121,12 @@ namespace NghiLe
             next.SettingsHeight = local.SettingsHeight;
             next.DeliveredReminders = local.DeliveredReminders;
             next.TimerSession = local.TimerSession;
+            next.TimerSessions = local.TimerSessions;
+            next.Stopwatch = local.Stopwatch;
+            next.TimerAlerts = local.TimerAlerts;
+            next.TimerHistory = local.TimerHistory;
+            next.TimerShortcut = local.TimerShortcut;
+            next.TimerPresets = backup.TimerPresets ?? local.TimerPresets;
             next.AdditionalWidgets = (backup.AdditionalWidgets ?? local.AdditionalWidgets).Select(item =>
             {
                 var copy = item.Copy();
@@ -236,6 +253,7 @@ namespace NghiLe
             CloseCompanions();
             RestoreCompanions();
             UpdateReminderTimer();
+            CheckTimerSchedules();
             if (bringBackPet) ShowPet(true);
             ResetPetDelay();
             return true;

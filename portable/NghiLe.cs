@@ -34,6 +34,7 @@ namespace NghiLe
         public int Year { get; set; }
         public bool AlwaysOnTop { get; set; }
         public bool Motion { get; set; }
+        public bool MotionV2 { get; set; }
         public bool PauseOnBattery { get; set; }
         public bool DimOnSchedule { get; set; }
         public int DimFromHour { get; set; }
@@ -62,6 +63,12 @@ namespace NghiLe
         public double SettingsHeight { get; set; }
         public WidgetProfile[] AdditionalWidgets { get; set; }
         public TimerSession TimerSession { get; set; }
+        public TimerSession[] TimerSessions { get; set; }
+        public TimerPreset[] TimerPresets { get; set; }
+        public StopwatchSession Stopwatch { get; set; }
+        public TimerAlert[] TimerAlerts { get; set; }
+        public TimerFocusRecord[] TimerHistory { get; set; }
+        public TimerShortcut TimerShortcut { get; set; }
         public double MusicVolume { get; set; }
         public bool MusicShuffle { get; set; }
         public bool MusicRepeatOne { get; set; }
@@ -70,6 +77,9 @@ namespace NghiLe
         {
             CounterMode = CountdownUnit.Days;
             MusicVolume = .6;
+            TimerPresets = new TimerPreset[0];
+            TimerAlerts = new TimerAlert[0];
+            TimerHistory = new TimerFocusRecord[0];
             Automatic = true;
             Year = 2027;
             AlwaysOnTop = true;
@@ -112,7 +122,7 @@ namespace NghiLe
         internal const double FrameInset = 4;
         internal const double InnerCornerOffset = 5;
         internal const double OuterFrameOpacity = .70;
-        internal const double InnerFrameOpacity = .31;
+        internal const double InnerFrameOpacity = .38;
         internal const double CompactScale = .8;
 
         internal static double Clamp(double scale)
@@ -227,7 +237,7 @@ namespace NghiLe
         internal const int SettingsVersion = 9;
         private readonly string path;
         private readonly string legacyPath;
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         internal SettingsFile(string path, string legacyPath = null)
         {
             this.path = path;
@@ -278,6 +288,27 @@ namespace NghiLe
             s.DimUntilHour = WidgetPower.ValidHour(s.DimUntilHour, WidgetPower.DefaultDimUntil);
             s.AdditionalWidgets = WidgetProfile.Normalize(s.AdditionalWidgets);
             TimerSession.Normalize(s.TimerSession);
+            s.TimerSessions = (s.TimerSessions ?? new TimerSession[0]).Where(session => session != null).ToArray();
+            var timerIds = new HashSet<Guid>();
+            foreach (var session in s.TimerSessions)
+            {
+                TimerSession.Normalize(session);
+                if (timerIds.Add(session.Id)) continue;
+                session.Id = Guid.NewGuid();
+                timerIds.Add(session.Id);
+            }
+            s.TimerPresets = TimerPreset.Normalize(s.TimerPresets);
+            s.TimerAlerts = (s.TimerAlerts ?? new TimerAlert[0]).Where(item => item != null && item.Id != Guid.Empty &&
+                item.TimerId != Guid.Empty && !string.IsNullOrWhiteSpace(item.Label)).GroupBy(item => item.Id)
+                .Select(group => group.First()).ToArray();
+            foreach (var alert in s.TimerAlerts)
+                if (!TimerSchedule.ValidTicks(alert.SnoozeUtcTicks)) alert.SnoozeUtcTicks = 0;
+            s.TimerHistory = (s.TimerHistory ?? new TimerFocusRecord[0]).Where(item => item != null &&
+                TimerSchedule.ValidTicks(item.StartUtcTicks) && TimerSchedule.ValidTicks(item.EndUtcTicks) &&
+                item.EndUtcTicks >= item.StartUtcTicks && item.PlannedSeconds > 0 && item.ActiveSeconds >= 0 &&
+                !string.IsNullOrWhiteSpace(item.Label)).ToArray();
+            if (s.TimerShortcut != null && (s.TimerShortcut.FunctionKey < 6 || s.TimerShortcut.FunctionKey > 12 ||
+                string.IsNullOrWhiteSpace(s.TimerShortcut.PresetName))) s.TimerShortcut = null;
             return s;
         }
 
@@ -321,7 +352,10 @@ namespace NghiLe
         internal const string ProductName = "Nghỉ Lễ";
         private const double HorizontalArtworkWidth = HolidayScene.HorizontalArtworkWidth;
         internal static readonly FontFamily CounterFont = new FontFamily("Bahnschrift, Segoe UI");
-        internal static readonly FontFamily DisplayFont = new FontFamily("Georgia, Segoe UI");
+        // Palatino Linotype có đủ dấu tiếng Việt, nét thanh mảnh và sang hơn Georgia. Georgia là phương án dự phòng.
+        internal static readonly FontFamily DisplayFont = new FontFamily("Palatino Linotype, Georgia, Segoe UI");
+        // Sắc vàng champagne dùng làm màu chữ mặc định trên mặt kính.
+        private const string Champagne = "#F2E0BA";
         private static readonly string[] clockNumbers = Enumerable.Range(0, 60)
             .Select(value => value.ToString("00", CultureInfo.InvariantCulture)).ToArray();
         internal static void ConfigureRendering()
@@ -376,6 +410,7 @@ namespace NghiLe
         private readonly TextBlock dateStatus = Label("", 11, false);
         private readonly TextBlock[] time = { Label("", 24, true), Label("", 24, true), Label("", 24, true) };
         private readonly TextBlock[] clockUnits = new TextBlock[3];
+        private readonly TextBlock[] previousClockNumbers = new TextBlock[3];
         private readonly DispatcherTimer tick = new DispatcherTimer();
         private readonly DispatcherTimer reminderTick = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         private readonly DispatcherTimer petDelay = new DispatcherTimer(DispatcherPriority.Background);
@@ -429,6 +464,8 @@ namespace NghiLe
             glass = new Border { BorderThickness = new Thickness(1), Child = surface };
             Content = new Viewbox { Stretch = Stretch.Uniform, Child = glass };
             surface.Children.Add(inlay);
+            surface.Children.Add(v2ArtworkWell);
+            surface.Children.Add(v2ClockRail);
             surface.Children.Add(holidayScene);
             BuildFace();
             BuildControls();
@@ -452,11 +489,13 @@ namespace NghiLe
                 showBothItem.Enabled = config.PetEnabled;
                 trayMenu.MenuItems.Add("Dịp sắp tới", (s, e) => OpenUpcoming());
                 trayMenu.MenuItems.Add("Hẹn giờ", (s, e) => OpenTimerSettings());
+                timerQuickMenu = trayMenu.MenuItems.Add("Điều khiển hẹn giờ");
+                trayMenu.Popup += (s, e) => RefreshTimerQuickMenu();
                 trayMenu.MenuItems.Add("Cài đặt", (s, e) => { if (!IsVisible) ShowWidget(); OpenSettings(); });
                 trayMenu.MenuItems.Add("Thoát " + ProductName, (s, e) => Quit());
                 tray.ContextMenu = trayMenu;
                 tray.MouseClick += (s, e) => { if (e.Button == Forms.MouseButtons.Left) ShowWidget(); };
-                tray.BalloonTipClicked += (s, e) => OpenUpcoming();
+                HookTrayNotices();
             }
 
             PreviewMouseLeftButtonDown += (s, e) =>
@@ -593,7 +632,7 @@ namespace NghiLe
                 if (playlist != null) playlist.Dispose();
                 if (!IsCompanion)
                 {
-                    if (countdownTimer != null) countdownTimer.Dispose();
+                    DisposeTimers();
                     CloseCompanions();
                     tray.Dispose(); trayMenu.Dispose(); icon.Dispose();
                     System.Windows.Application.Current.Shutdown();
@@ -660,7 +699,7 @@ namespace NghiLe
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (IsVisible) PlaceOnScreen();
-                if (timerWindow != null && timerWindow.IsVisible) timerWindow.KeepInWorkArea();
+                foreach (var window in timerWindows.Values.Where(item => item.IsVisible)) window.KeepInWorkArea();
             }));
         }
 
@@ -672,7 +711,7 @@ namespace NghiLe
                 if (IsVisible) UpdateClock();
                 if (!IsCompanion)
                 {
-                    if (countdownTimer != null) countdownTimer.Refresh();
+                    RefreshTimers();
                     completedReminderDay = null;
                     CheckReminders();
                 }
@@ -747,7 +786,7 @@ namespace NghiLe
             double dy = Height - size.Height * config.Scale;
             Width = size.Width * config.Scale;
             Height = size.Height * config.Scale;
-            if (timerWindow != null) timerWindow.UpdateDefaultCompactSize(DefaultTimerCompactSize());
+            foreach (var window in timerWindows.Values) window.UpdateDefaultCompactSize(DefaultTimerCompactSize());
             if (keepCorner && (dx != 0 || dy != 0))
             {
                 Left += dx;
@@ -755,95 +794,138 @@ namespace NghiLe
                 PlaceOnScreen(true);
             }
         }
-        private static SolidColorBrush ColorBrush(string value) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); }
+        private static Color ReadColor(string value) { return (Color)ColorConverter.ConvertFromString(value); }
+
+        private static SolidColorBrush ColorBrush(string value) { return ColorBrush(ReadColor(value)); }
+
+        private static SolidColorBrush ColorBrush(Color value) { return new SolidColorBrush(value); }
 
         private static TextBlock Label(string value, double size, bool serif)
         {
             var text = new TextBlock { Text = value, FontSize = size,
                 FontFamily = serif ? DisplayFont : new FontFamily("Segoe UI"),
-                Foreground = ColorBrush("#F5DCA8"), TextAlignment = TextAlignment.Center,
+                Foreground = ColorBrush(Champagne), TextAlignment = TextAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center };
             Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
             Typography.SetNumeralStyle(text, FontNumeralStyle.Lining);
             return text;
         }
 
-        private static void SetCounterTypeface(TextBlock number)
-        {
-            number.FontFamily = CounterFont;
-            number.FontWeight = FontWeights.SemiBold;
-        }
-
         private void ApplyGlass()
         {
-            glass.Background = HolidayGlassPaint(currentPalette, config.Horizontal, config.Glass / 100.0);
+            glass.Background = config.MotionV2 ? Version2Glass() :
+                HolidayGlassPaint(currentPalette, config.Horizontal, config.Glass / 100.0);
         }
 
         private sealed class HolidayPalette
         {
-            internal readonly string From, Middle, To, Ink, Accent;
+            internal readonly Color From, Middle, Reading, To, Ink, Accent, Reflection, Shade;
 
-            internal HolidayPalette(string from, string middle, string to, string ink, string accent)
+            internal HolidayPalette(string from, string middle, string to, string ink, string accent,
+                string reflection = null, string shade = null, string reading = null)
             {
-                From = from;
-                Middle = middle;
-                To = to;
-                Ink = ink;
-                Accent = accent;
+                From = ReadColor(from);
+                Middle = ReadColor(middle);
+                To = ReadColor(to);
+                Reading = reading == null ? PanelPage.Blend(Middle, To, .55) : ReadColor(reading);
+                Ink = ReadColor(ink);
+                Accent = ReadColor(accent);
+                Reflection = reflection == null ? Middle : ReadColor(reflection);
+                Shade = shade == null ? To : ReadColor(shade);
             }
         }
 
-        private static HolidayPalette Palette(HolidayTheme? theme)
+        private static HolidayPalette Palette(HolidayTheme? theme, bool apricot = false)
         {
+            const string ivory = "#FBF0D5";
             switch (theme)
             {
-                case HolidayTheme.LunarNewYear: return new HolidayPalette("#763A45", "#451E2B", "#26151E", "#FAEEE2", "#E6BE8A");
-                case HolidayTheme.NewYear: return new HolidayPalette("#263C60", "#172541", "#121C34", "#E8F2FF", "#BBD0F3");
-                case HolidayTheme.HungKings: return new HolidayPalette("#69472E", "#422C25", "#281F21", "#FFE3B5", "#E7BA85");
-                case HolidayTheme.Reunification: return new HolidayPalette("#4B6756", "#2E463E", "#1B302C", "#FFF1CE", "#EAC583");
-                case HolidayTheme.LabourDay: return new HolidayPalette("#3E5870", "#293D56", "#1B2B3D", "#FFEDDA", "#F4B184");
-                case HolidayTheme.NationalDay: return new HolidayPalette("#9A3239", "#60262E", "#3C1C29", "#FFF1CB", "#F7CD78");
-                case HolidayTheme.VietnamCultureDay: return new HolidayPalette("#2C625C", "#224B4B", "#162D33", "#FFF2D2", "#F1C98B");
-                case HolidayTheme.MidAutumn: return new HolidayPalette("#524269", "#342B51", "#27223F", "#FFF1CB", "#F6BD8B");
-                case HolidayTheme.Christmas: return new HolidayPalette("#346352", "#244841", "#172E2C", "#FFF5DE", "#EBC58B");
-                case HolidayTheme.Birthday: return new HolidayPalette("#582D4D", "#3D2038", "#221322", "#FFF1DF", "#FFDC96");
-                case HolidayTheme.PersonalDay: return new HolidayPalette("#44385F", "#332747", "#221A31", "#FFF2E8", "#F6D297");
-                default: return new HolidayPalette("#4A333E", "#2F222B", "#1C151A", "#FAEEE2", "#E6BE8A");
+                case HolidayTheme.LunarNewYear:
+                    return apricot ? new HolidayPalette("#75491C", "#543615", "#352110", ivory, "#F3CC87", "#C8823C", "#674416", "#3E2810")
+                        : new HolidayPalette("#7D3C40", "#4F242C", "#34151F", ivory, "#EDB19C", "#E28392", "#501A2B", "#39141E");
+                case HolidayTheme.NewYear: return new HolidayPalette("#284069", "#1C294B", "#2B1D3D", ivory, "#C8B6E9", "#8E9FEE", "#50336F", "#281F41");
+                case HolidayTheme.HungKings: return new HolidayPalette("#6B402D", "#452923", "#321D1D", ivory, "#E6B588", "#CF8D59", "#57332D", "#341D1C");
+                case HolidayTheme.Reunification: return new HolidayPalette("#4D572E", "#343B20", "#252918", ivory, "#C4CD94", "#A2A653", "#424923", "#262B19");
+                case HolidayTheme.LabourDay: return new HolidayPalette("#45434A", "#31313A", "#22232D", ivory, "#CCBDCD", "#897892", "#424152", "#24252F");
+                case HolidayTheme.NationalDay: return new HolidayPalette("#7B3926", "#612922", "#3C141A", ivory, "#EDBA87", "#E8954F", "#641F2A", "#471419");
+                case HolidayTheme.VietnamCultureDay: return new HolidayPalette("#28565D", "#183542", "#151D39", ivory, "#AED7D3", "#72B7A5", "#24255A", "#161F45");
+                case HolidayTheme.MidAutumn: return new HolidayPalette("#3E2B5D", "#422543", "#3B1B25", ivory, "#D5A9D1", "#A46999", "#822E48", "#491D2C");
+                case HolidayTheme.Christmas: return new HolidayPalette("#2B472F", "#1B392F", "#352027", ivory, "#B5CFB6", "#81A867", "#255255", "#142D3C");
+                case HolidayTheme.Birthday: return new HolidayPalette("#592B4E", "#3B1F38", "#1F1121", "#FFF2E2", "#FFE09F");
+                case HolidayTheme.PersonalDay: return new HolidayPalette("#443961", "#32264A", "#201830", "#FFF3EA", "#F8D8A0");
+                default: return new HolidayPalette("#48313C", "#2D202A", "#1A1318", "#FBEFE0", "#EBCB92");
             }
         }
 
-        private static LinearGradientBrush HolidayGlassPaint(HolidayPalette palette, bool horizontal, double glass)
+        private static Brush HolidayGlassPaint(HolidayPalette palette, bool horizontal, double glass)
         {
-            var start = new Point(0, 0);
-            var end = horizontal ? new Point(1, .12) : new Point(.2, 1);
-            // The illustrated end follows the glass slider. The text end needs contrast on light desktops.
-            var brush = new LinearGradientBrush(Tint(palette.From, .26 + .74 * glass), Tint(palette.To, .78 + .22 * glass), start, end);
-            brush.GradientStops.Insert(1, new GradientStop(Tint(palette.Middle, .67 + .33 * glass), horizontal ? .32 : .29));
+            // The artwork glow and the reading-area tint follow separate axes across the glass.
+            var fill = new LinearGradientBrush(Tint(palette.From, .37 + .63 * glass), Tint(palette.To, .78 + .22 * glass),
+                new Point(0, 0), horizontal ? new Point(1, 0) : new Point(.19, 1));
+            fill.GradientStops.Insert(1, new GradientStop(Tint(palette.Middle, .74 + .26 * glass), horizontal ? .46 : .40));
+            fill.GradientStops.Insert(2, new GradientStop(Tint(palette.Reading, .78 + .22 * glass), .77));
+
+            var reflection = LacquerGlow(palette.Reflection, horizontal ? new Point(.20, .37) : new Point(.50, .17),
+                horizontal ? new Size(.25, .56) : new Size(.52, .30), .57 * (.82 + .18 * glass));
+            var shade = LacquerGlow(palette.Shade, horizontal ? new Point(.76, .28) : new Point(.78, .63),
+                horizontal ? new Size(.39, .72) : new Size(.56, .45), .38 * (.88 + .12 * glass));
+
+            var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
+            var layers = new DrawingGroup();
+            layers.Children.Add(new GeometryDrawing(fill, null, area));
+            layers.Children.Add(new GeometryDrawing(reflection, null, area));
+            layers.Children.Add(new GeometryDrawing(shade, null, area));
+            var brush = new DrawingBrush(layers) { Stretch = Stretch.Fill };
             brush.Freeze();
             return brush;
         }
 
-        internal static Brush HolidayGlassPaint(HolidayTheme theme)
+        private static RadialGradientBrush LacquerGlow(Color color, Point center, Size radius, double strength)
         {
-            return HolidayGlassPaint(Palette(theme), false, 1);
+            var brush = new RadialGradientBrush { Center = center, GradientOrigin = center,
+                RadiusX = radius.Width, RadiusY = radius.Height };
+            brush.GradientStops.Add(new GradientStop(Tint(color, strength), 0));
+            brush.GradientStops.Add(new GradientStop(Tint(color, strength * .43), .52));
+            brush.GradientStops.Add(new GradientStop(Tint(color, 0), 1));
+            return brush;
         }
 
-        private static Color Tint(string value, double opacity)
+        internal static Brush HolidayGlassPaint(HolidayTheme theme, bool apricot = false)
         {
-            var color = (Color)ColorConverter.ConvertFromString(value);
+            return HolidayGlassPaint(Palette(theme, apricot), false, 1);
+        }
+
+        internal static Brush HolidayAccentPaint(HolidayTheme theme, bool apricot)
+        {
+            var brush = ColorBrush(Palette(theme, apricot).Accent);
+            brush.Freeze();
+            return brush;
+        }
+
+        private static Color Tint(Color color, double opacity)
+        {
             color.A = (byte)Math.Round(255 * opacity);
             return color;
         }
 
+        // Viền ngoài kiểu kim loại: sáng ở góc trên trái, trầm ở giữa, sáng lại ở góc dưới phải.
+        private static Brush LacquerFrame(HolidayPalette palette)
+        {
+            var gleam = PanelPage.Blend(palette.Accent, ReadColor(Champagne), .85);
+            var shade = PanelPage.Blend(palette.Accent, palette.Shade, .12);
+            var brush = new LinearGradientBrush(gleam, Tint(shade, .98), new Point(0, 0), new Point(1, .48));
+            brush.GradientStops.Insert(1, new GradientStop(Tint(palette.Accent, .76), .46));
+            brush.Freeze();
+            return brush;
+        }
+
         private void ApplyHolidayTheme(HolidayTheme? theme)
         {
-            currentPalette = theme == HolidayTheme.LunarNewYear && config.ApricotNewYear
-                ? new HolidayPalette("#8C4A36", "#58282B", "#301923", "#FFF0D9", "#EDC689")
-                : Palette(theme);
+            currentPalette = Palette(theme, config.ApricotNewYear);
             var palette = currentPalette;
             var caption = ColorBrush(palette.Ink);
             var small = ColorBrush(palette.Accent);
-            glass.BorderBrush = new SolidColorBrush(Tint(palette.Accent, WidgetSize.OuterFrameOpacity));
+            glass.BorderBrush = LacquerFrame(palette);
             inlay.BorderBrush = new SolidColorBrush(Tint(palette.Accent, WidgetSize.InnerFrameOpacity));
             year.Foreground = caption;
             dayUnit.Foreground = small;
@@ -851,16 +933,27 @@ namespace NghiLe
             days.Foreground = caption;
             greetingText.Foreground = caption;
             greetingDetail.Foreground = small;
+            var clockFill = new LinearGradientBrush(Tint(PanelPage.Blend(palette.Shade, palette.Accent, .14), .54),
+                Tint(palette.To, .64), 90);
+            clockFill.Freeze();
+            var clockEdge = new SolidColorBrush(Tint(palette.Accent, .44));
+            clockEdge.Freeze();
+            foreach (Border cell in clock.Children)
+            {
+                cell.Background = clockFill;
+                cell.BorderBrush = clockEdge;
+            }
+            var unitInk = ColorBrush(PanelPage.Blend(palette.Accent, palette.Ink, .62));
             for (int i = 0; i < time.Length; i++)
             {
                 time[i].Foreground = caption;
-                clockUnits[i].Foreground = small;
+                clockUnits[i].Foreground = unitInk;
             }
             var dividerPaint = new LinearGradientBrush(Tint(palette.Accent, 0), Tint(palette.Accent, 0), 0);
-            dividerPaint.GradientStops.Insert(1, new GradientStop(Tint(palette.Accent, .63), .5));
+            dividerPaint.GradientStops.Insert(1, new GradientStop(Tint(palette.Accent, .7), .5));
             dividerPaint.Freeze();
             dividerRule.Background = dividerPaint;
-            dividerSeal.Background = small;
+            dividerSeal.Background = ColorBrush(PanelPage.Blend(palette.Accent, ReadColor(Champagne), .40));
             var buttonFill = ColorBrush(palette.To);
             foreach (var button in controls.Children.OfType<Button>())
             {
@@ -868,6 +961,7 @@ namespace NghiLe
                 button.Background = buttonFill;
                 button.BorderBrush = glass.BorderBrush;
             }
+            if (config.MotionV2) ApplyVersion2Palette();
             ApplyGlass();
             ApplyPinPalette();
             ApplySettingsPalette();
@@ -890,8 +984,8 @@ namespace NghiLe
         {
             if (settingsTheme == null) return;
             var palette = currentPalette;
-            PanelPage.ApplyPalette(settingsTheme, Tint(palette.From, 1), Tint(palette.Middle, 1),
-                Tint(palette.To, 1), Tint(palette.Ink, 1), Tint(palette.Accent, 1));
+            PanelPage.ApplyPalette(settingsTheme, palette.From, palette.Middle, palette.To, palette.Ink, palette.Accent,
+                palette.Reflection, palette.Shade);
         }
 
         private void BuildFace()
@@ -915,13 +1009,15 @@ namespace NghiLe
             {
                 clock.ColumnDefinitions.Add(new ColumnDefinition());
                 var pair = new StackPanel();
-                SetCounterTypeface(time[i]);
-                pair.Children.Add(time[i]);
+                time[i].FontWeight = FontWeights.SemiBold;
+                pair.Children.Add(BuildClockDigits(i));
                 var unit = Label(units[i], 8.75, false);
                 clockUnits[i] = unit;
                 pair.Children.Add(unit);
-                Grid.SetColumn(pair, i);
-                clock.Children.Add(pair);
+                var cell = new Border { Child = pair, CornerRadius = new CornerRadius(7),
+                    BorderThickness = new Thickness(1), Margin = new Thickness(2, 0, 2, 0) };
+                Grid.SetColumn(cell, i);
+                clock.Children.Add(cell);
             }
             face.Children.Add(clock);
             dateStatus.FontSize = 10;
@@ -942,7 +1038,7 @@ namespace NghiLe
         {
             bool horizontal = config.Horizontal;
             var size = WidgetSize.Clock(horizontal);
-            double radius = horizontal ? WidgetSize.HorizontalCornerRadius : 18;
+            double radius = config.MotionV2 ? 15 : horizontal ? WidgetSize.HorizontalCornerRadius : 18;
             glass.Width = size.Width;
             glass.Height = size.Height;
             glass.CornerRadius = new CornerRadius(radius);
@@ -975,6 +1071,7 @@ namespace NghiLe
             divider.VerticalAlignment = VerticalAlignment.Center;
             divider.LayoutTransform = horizontal ? new RotateTransform(90) : Transform.Identity;
             clock.VerticalAlignment = VerticalAlignment.Center;
+            foreach (var number in time) number.FontFamily = horizontal ? DisplayFont : CounterFont;
             ApplyFaceTypography(!horizontal && config.Scale <= WidgetSize.CompactScale);
             if (ready) ResizeWidget(true);
         }
@@ -984,6 +1081,12 @@ namespace NghiLe
             compact = useCompact;
             holidayScene.SetCompact(useCompact);
             holidayScene.SetPinsVisible(PinsVisible);
+            if (config.MotionV2)
+            {
+                ApplyVersion2Face();
+                return;
+            }
+            RestoreOriginalFace();
             bool horizontal = config.Horizontal;
             pinnedBar.Margin = new Thickness(horizontal ? HorizontalArtworkWidth + 8 : 11, 0, 11, PinBarBottom);
             double bottomSpace = horizontal && PinsVisible ? PinBarHeight + 10 : 0;
@@ -1032,6 +1135,7 @@ namespace NghiLe
 
         private void UpdateGreetingTypography()
         {
+            if (config.MotionV2) return;
             bool cultureDay = displayedTheme == HolidayTheme.VietnamCultureDay;
             greetingText.FontSize = config.Horizontal ? (cultureDay ? 17.5 : 20) : 26;
         }
@@ -1040,7 +1144,9 @@ namespace NghiLe
         {
             bool abbreviated = compact || config.Horizontal;
             bool wideNumber = days.Text.Length >= 4;
-            if (PinsVisible)
+            if (config.MotionV2)
+                UpdateVersion2Number(wideNumber);
+            else if (PinsVisible)
                 days.FontSize = config.Horizontal ? (wideNumber ? 25 : days.Text.Length == 3 ? 29 : 32) :
                     wideNumber ? (compact ? 48 : 38) : compact ? 61 : 45;
             else if (config.Horizontal)
@@ -1094,8 +1200,8 @@ namespace NghiLe
             TickClock();
             holidayScene.PlayBrowseTransition(previousArtwork, steps);
             if (previousArtwork != null && holidayScene.IsAnimating && !celebrating)
-                RevealLabel(titleLabel, HolidayScene.BrowseMilliseconds, 0, Math.Sign(steps) * 4, false,
-                    HolidayScene.BrowseFramesPerSecond);
+                RevealLabel(titleLabel, holidayScene.BrowseDuration, 0, config.MotionV2 ? 0 : Math.Sign(steps) * 4, false,
+                    HolidayScene.BrowseFramesPerSecond, config.MotionV2 ? .68 : .14);
             ScheduleSave();
             return true;
         }
@@ -1145,12 +1251,17 @@ namespace NghiLe
             bool showGreeting = greetingTitle != null;
             bool themeChanged = theme != displayedTheme || unavailable != unavailableStatus;
             bool targetChanged = target != displayedTarget || themeChanged || name != displayedName;
+            holidayScene.SetOccasionStage(HolidayCountdown.StageAt(occurrence, now), !targetChanged);
+            if (settingsWindow != null && (targetChanged || settingsWindow.FeaturedDay != local.Date))
+                settingsWindow.ShowOccurrence(occurrence, local.Date, unavailable);
             if (!targetChanged && !unitChanged && !pinLayoutChanged && seconds == displayedSeconds && celebrating == showGreeting)
             {
                 PlayOccasionEntrance(occurrence, local, seconds);
                 return;
             }
 
+            bool rollClock = config.MotionV2 && holidayScene.IsAnimating && !targetChanged && !showGreeting &&
+                displayedSeconds > 0 && seconds == displayedSeconds - 1;
             bool dateChanged = targetChanged || (seconds == 0) != (displayedSeconds == 0);
             bool quantityChanged = targetChanged || unitChanged || seconds / 86400 != displayedSeconds / 86400;
             displayedTarget = target;
@@ -1161,15 +1272,13 @@ namespace NghiLe
             unavailableStatus = unavailable;
             if (themeChanged) ApplyHolidayTheme(theme);
             if (themeChanged || pinLayoutChanged) ApplyFaceTypography(compact);
-            if (dateChanged && settingsWindow != null)
-                settingsWindow.ShowOccurrence(name, target, seconds == 0, unavailable);
             if (targetChanged || celebrating != showGreeting) UpdateGreeting(greetingTitle, theme, target, local);
             if (!target.HasValue)
             {
                 year.Text = config.Horizontal || compact ? unavailable : ProductName;
                 displayedExtraDays = 0;
                 days.Text = "–";
-                foreach (var label in time) label.Text = "–";
+                for (int i = 0; i < time.Length; i++) SetClockNumber(i, "–", false);
                 dateStatus.Text = unavailable;
                 ToolTip = unavailable;
                 UpdateDayPresentation();
@@ -1187,12 +1296,13 @@ namespace NghiLe
                 displayedExtraDays = quantity.ExtraDays;
                 var number = quantity.WholeUnits.ToString(CultureInfo.InvariantCulture);
                 if (!targetChanged && !unitChanged && !showGreeting && days.Text != number && holidayScene.IsAnimating)
-                    RevealLabel(days, 250, 0, 3, true);
+                    RevealLabel(days, config.MotionV2 ? 360 : 250, 0, config.MotionV2 ? 0 : 3, !config.MotionV2,
+                        holidayScene.AnimationFrameRate, config.MotionV2 ? .64 : .14);
                 SetNumber(days, number);
             }
-            SetNumber(time[0], clockNumbers[seconds / 3600 % 24]);
-            SetNumber(time[1], clockNumbers[seconds / 60 % 60]);
-            SetNumber(time[2], clockNumbers[seconds % 60]);
+            SetClockNumber(0, clockNumbers[seconds / 3600 % 24], rollClock);
+            SetClockNumber(1, clockNumbers[seconds / 60 % 60], rollClock);
+            SetClockNumber(2, clockNumbers[seconds % 60], rollClock);
             if (dateChanged)
                 dateStatus.Text = seconds == 0 ? (theme == HolidayTheme.LunarNewYear ? "Tết này đã đến" : "Hôm nay") :
                     day.ToString("dd/MM/yyyy") + " · Giờ Việt Nam";
@@ -1231,6 +1341,7 @@ namespace NghiLe
             greeting.Visibility = celebrating ? Visibility.Visible : Visibility.Collapsed;
             face.Visibility = celebrating ? Visibility.Hidden : Visibility.Visible;
             holidayScene.SetCelebration(celebrating);
+            if (config.MotionV2) ApplyVersion2Face();
             UpdateMotion();
         }
 
@@ -1245,17 +1356,18 @@ namespace NghiLe
             }
             if (!greetedOccasions.Add(occurrence.Value.Key) || !holidayScene.IsAnimating) return;
             holidayScene.PlayOccasionEntrance();
-            if (celebrating) RevealLabel(greeting, 420, 320, 3, false);
+            if (celebrating) RevealLabel(greeting, config.MotionV2 ? 620 : 420, 320, config.MotionV2 ? 0 : 3, false,
+                holidayScene.AnimationFrameRate);
         }
 
         private static void RevealLabel(FrameworkElement label, int milliseconds, int delay, double offset, bool flip,
-            int framesPerSecond = HolidayScene.FramesPerSecond)
+            int framesPerSecond, double initialOpacity = .14)
         {
             var duration = TimeSpan.FromMilliseconds(milliseconds);
             var begin = TimeSpan.FromMilliseconds(delay);
             var easing = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             var fade = new DoubleAnimationUsingKeyFrames { Duration = begin + duration, FillBehavior = FillBehavior.Stop };
-            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(delay > 0 ? 0 : .14, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(delay > 0 ? 0 : initialOpacity, KeyTime.FromTimeSpan(TimeSpan.Zero)));
             if (delay > 0) fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(begin)));
             fade.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(begin + duration), easing));
             Timeline.SetDesiredFrameRate(fade, framesPerSecond);
@@ -1308,8 +1420,8 @@ namespace NghiLe
         private Button MakeButton(string name, string tooltip, Action action)
         {
             var button = new Button { Content = name, ToolTip = tooltip, FontSize = 11,
-                Foreground = ColorBrush("#F5DCA8"), Background = ColorBrush("#BF341A25"),
-                BorderBrush = ColorBrush("#9AD6AA80"), Padding = new Thickness(5, 2, 5, 2),
+                Foreground = ColorBrush(Champagne), Background = ColorBrush("#C7241420"),
+                BorderBrush = ColorBrush("#A6EBCB92"), Padding = new Thickness(6, 2, 6, 2),
                 Margin = new Thickness(0, 0, 4, 0), MinHeight = 22, Cursor = Cursors.Hand };
             AutomationProperties.SetName(button, tooltip);
             if (action != null) button.Click += (s, e) => action();
@@ -1408,6 +1520,7 @@ namespace NghiLe
             {
                 config.Use3D = value;
                 holidayScene.ShowTheme(displayedTheme, config.ApricotNewYear, value);
+                if (settingsWindow != null) settingsWindow.RefreshHolidayArt();
                 ApplyFaceTypography(compact);
             });
             model.Name = "Use3D";
@@ -1445,9 +1558,10 @@ namespace NghiLe
             var preview = new DockPanel();
             preview.Children.Add(artFrame);
             preview.Children.Add(description);
-            var card = new Border { Child = preview, CornerRadius = new CornerRadius(5), Padding = new Thickness(12, 3, 12, 3),
-                Margin = new Thickness(0, 3, 0, 8) };
+            var card = new Border { Child = preview, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 3, 12, 3),
+                Margin = new Thickness(0, 3, 0, 8), BorderThickness = new Thickness(1) };
             card.SetResourceReference(Border.BackgroundProperty, "PanelField");
+            card.SetResourceReference(Border.BorderBrushProperty, "PanelLine");
             fields.Children.Add(card);
 
             var status = new TextBlock { Margin = new Thickness(0, 8, 0, 0), FontSize = 13, TextWrapping = TextWrapping.Wrap,
@@ -1594,7 +1708,7 @@ namespace NghiLe
             FrameworkElement content = control;
             if (label != null)
             {
-                var row = new DockPanel { Margin = new Thickness(12, 0, 12, 0), MinHeight = 44 };
+                var row = new DockPanel { Margin = new Thickness(12, 0, 12, 0), MinHeight = 46 };
                 var caption = new TextBlock { Text = label, FontSize = 14, MinWidth = 132,
                     VerticalAlignment = VerticalAlignment.Center };
                 caption.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
@@ -1604,7 +1718,9 @@ namespace NghiLe
                 content = row;
             }
 
-            var divider = new Border { Child = content, BorderThickness = new Thickness(0, 0, 0, 1) };
+            var divider = new Border { Child = content, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+                Margin = new Thickness(0, 0, 0, 4) };
+            divider.SetResourceReference(Border.BackgroundProperty, "PanelRail");
             divider.SetResourceReference(Border.BorderBrushProperty, "PanelDivider");
             fields.Children.Add(divider);
         }
@@ -1703,6 +1819,21 @@ namespace NghiLe
             AddOptionRow(fields, row, "Kích thước widget");
         }
 
+        private CheckBox MakeVersionSwitch()
+        {
+            var motionVersion = MakeSwitch("Phiên bản 2", "Dùng bố cục và phong cách Phiên bản 2 cho widget", config.MotionV2, value =>
+            {
+                config.MotionV2 = value;
+                ApplyOrientation();
+                ApplyHolidayTheme(displayedTheme);
+                if (settingsWindow != null) settingsWindow.RefreshHolidayArt();
+            });
+            motionVersion.Name = "MotionV2";
+            ((TextBlock)motionVersion.Content).Margin = new Thickness(0, 0, 8, 0);
+            AutomationProperties.SetName(motionVersion, "Phiên bản 2");
+            return motionVersion;
+        }
+
         private CheckBox MakeSwitch(string name, string tooltip, bool value, Action<bool> changed)
         {
             var input = CreateSwitch(name, tooltip, value);
@@ -1758,7 +1889,7 @@ namespace NghiLe
             OpenSettings(true);
         }
 
-        private void OpenSettings(bool upcoming, bool timer = false)
+        private void OpenSettings(bool upcoming, bool timer = false, bool showPetSettings = false)
         {
             if (IsCompanion) { OpenCompanionSettings(); return; }
             petDelay.Stop();
@@ -1771,7 +1902,8 @@ namespace NghiLe
                         PrunePins();
                         UpdateClock();
                         Persist();
-                    }, ScheduleSave, BuildSettings, BuildPetSettings, CreateMusic, BuildTimerPage, SetSpringStyle, SavePersonalDates, SaveReminder, SavePin);
+                    }, ScheduleSave, MakeVersionSwitch(), BuildSettings, showPetSettings ? (Func<FrameworkElement>)BuildPetSettings : null,
+                    CreateMusic, BuildTimerPage, SetSpringStyle, SavePersonalDates, SaveReminder, SavePin, OpenPersonalTimer);
                 settingsWindow.Closed += (s, e) =>
                 {
                     if (music != null) music.Dispose();
@@ -1779,11 +1911,14 @@ namespace NghiLe
                     optionsPage = null;
                     sizeOption = null;
                     settingsWindow = null;
+                    timerPage = null;
+                    timerModes = null;
                     if (!quitting) Persist();
                     ResetPetDelay();
                 };
             }
-            settingsWindow.ShowOccurrence(displayedName, displayedTarget, displayedSeconds == 0, unavailableStatus);
+            var local = DateTimeOffset.UtcNow.ToOffset(HolidayCountdown.VietnamOffset);
+            settingsWindow.ShowOccurrence(GetHoliday(local), local.Date, unavailableStatus);
             settingsWindow.Open(upcoming, timer);
         }
 
@@ -1804,6 +1939,7 @@ namespace NghiLe
             {
                 UpdateClock();
                 UpdateReminderTimer();
+                CheckTimerSchedules();
                 return true;
             }
             config.PersonalDates = previous;
@@ -1850,7 +1986,7 @@ namespace NghiLe
             if (!TryRecordDueReminders(now, out message)) return;
             completedReminderDay = local.Date;
             if (message != null)
-                tray.ShowBalloonTip(10000, ProductName + " · Nhắc ngày", message, Forms.ToolTipIcon.None);
+                EnqueueTrayNotice(ProductName + " · Nhắc ngày", message, OpenUpcoming);
         }
 
         private bool TryRecordDueReminders(DateTimeOffset now, out string message)
@@ -1902,16 +2038,21 @@ namespace NghiLe
 
         private void UpdateControls()
         {
-            controls.Opacity = IsMouseOver || controls.IsKeyboardFocusWithin ? 1 : 0;
+            SetControlVisibility(IsMouseOver || controls.IsKeyboardFocusWithin);
         }
 
         private void UpdateMotion()
         {
-            holidayScene.SetMotion(WidgetPower.CanAnimate(config, onBattery, IsVisible));
+            bool animate = WidgetPower.CanAnimate(config, onBattery, IsVisible);
+            if (!animate) holidayScene.SetMotion(false);
+            holidayScene.SetMotionVersion(config.MotionV2);
+            if (animate) holidayScene.SetMotion(true);
+            UpdateControls();
             if (holidayScene.IsAnimating) return;
             ClearLabelMotion(titleLabel);
             ClearLabelMotion(days);
             ClearLabelMotion(greeting);
+            ClearClockMotion();
         }
 
         private bool CheckCountdownUnits()
@@ -2214,6 +2355,9 @@ namespace NghiLe
         {
             if (config.PetEnabled || petDelay.IsEnabled || showPetItem.Enabled || showBothItem.Enabled) return 115;
             OpenSettings();
+            if (LogicalTreeHelper.FindLogicalNode(settingsWindow, "PetTab") != null) return 116;
+            settingsWindow.Close();
+            OpenSettings(false, showPetSettings: true);
             var tab = (TabItem)LogicalTreeHelper.FindLogicalNode(settingsWindow, "PetTab");
             if (tab == null) return 116;
             tab.IsSelected = true;
@@ -2334,8 +2478,14 @@ namespace NghiLe
             if (!CheckCountdownUnits()) return 83;
             config.Glass = 100;
             ApplyGlass();
-            var fill = (LinearGradientBrush)glass.Background;
-            if (fill.GradientStops.Any(stop => stop.Color.A != 255)) return 27;
+            var glassPaint = (DrawingBrush)glass.Background;
+            var layers = (DrawingGroup)glassPaint.Drawing;
+            var fill = (LinearGradientBrush)((GeometryDrawing)layers.Children[0]).Brush;
+            var reflection = (RadialGradientBrush)((GeometryDrawing)layers.Children[1]).Brush;
+            var shade = (RadialGradientBrush)((GeometryDrawing)layers.Children[2]).Brush;
+            if (!glassPaint.IsFrozen || fill.GradientStops.Any(stop => stop.Color.A != 255) ||
+                reflection.GradientStops[0].Color.A == 0 || reflection.GradientStops[2].Color.A != 0 ||
+                shade.GradientStops[0].Color.A == 0 || shade.GradientStops[2].Color.A != 0) return 27;
             if (Title != ProductName || dateStatus.Visibility != Visibility.Visible ||
                 year.FontSize != 14 || days.FontSize != 70 || dateStatus.TranslatePoint(new Point(), glass).Y + dateStatus.ActualHeight > 245) return 30;
             if (!CheckTitleLayout()) return 89;
@@ -2531,6 +2681,9 @@ namespace NghiLe
             if (browseResult != 0) return browseResult;
             int upcomingResult = CheckUpcomingPage();
             if (upcomingResult != 0) return upcomingResult;
+            if (!CheckTimerWorkspace()) return 169;
+            int stopwatchResult = CheckStopwatchWorkspace();
+            if (stopwatchResult != 0) return stopwatchResult;
             config.Horizontal = false;
             ApplyOrientation();
             settingsWindow.Close();
@@ -2878,6 +3031,15 @@ namespace NghiLe
         private static int SelfTest()
         {
             if (!CountdownTimer.Check()) return 167;
+            if (!CountdownTimer.CheckAdvanced()) return 170;
+            if (!LapStopwatch.Check()) return 172;
+            var timerCsv = TimerAdvancedWindow.HistoryCsv(new[] { new TimerFocusRecord
+            {
+                Label = " =\"Phiên, 1\"", StartUtcTicks = new DateTime(2027, 1, 1).Ticks,
+                EndUtcTicks = new DateTime(2027, 1, 1, 0, 5, 0).Ticks, PlannedSeconds = 600, ActiveSeconds = 300
+            } });
+            if (!timerCsv.Contains("\"' =\"\"Phiên, 1\"\"\",2027-01-01T00:00:00.0000000Z,") ||
+                !timerCsv.EndsWith(",600,300,Không\r\n", StringComparison.Ordinal)) return 171;
             if (!CheckWidgetProfiles()) return 166;
             if (!CheckPowerOptions()) return 163;
             if (!CheckSettingsBackup()) return 164;

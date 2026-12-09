@@ -11,6 +11,8 @@ namespace NghiLe
         MidAutumn, Christmas, VietnamCultureDay, Birthday, PersonalDay
     }
 
+    internal enum OccasionStage { Distant, WithinWeek, WithinDay, Underway }
+
     internal struct HolidayOccurrence
     {
         internal readonly HolidayTheme Theme;
@@ -39,6 +41,17 @@ namespace NghiLe
         internal static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
         private static readonly Lazy<DateTimeOffset[]> HungKingsDays = new Lazy<DateTimeOffset[]>(() => Calendar.Load("NghiLe.HungKings"));
         private static readonly Lazy<DateTimeOffset[]> MidAutumnDays = new Lazy<DateTimeOffset[]>(() => Calendar.Load("NghiLe.MidAutumn"));
+
+        internal static OccasionStage StageAt(HolidayOccurrence? occurrence, DateTimeOffset now)
+        {
+            if (!occurrence.HasValue) return OccasionStage.Distant;
+            var item = occurrence.Value;
+            var remaining = item.Date - now;
+            if (remaining <= TimeSpan.Zero)
+                return now.ToOffset(VietnamOffset).Date <= item.LastDay.Date ? OccasionStage.Underway : OccasionStage.Distant;
+            if (remaining <= TimeSpan.FromDays(1)) return OccasionStage.WithinDay;
+            return remaining <= TimeSpan.FromDays(7) ? OccasionStage.WithinWeek : OccasionStage.Distant;
+        }
 
         internal static HolidayOccurrence? Find(Settings settings, DateTimeOffset now)
         {

@@ -16,53 +16,71 @@ namespace NghiLe
         private enum Effect { None, Petals, Snow, Sparks }
         private enum Finish { Matte, Lacquer, Brass }
 
+        private const string Version2Suffix = ".v2";
         private static readonly Brush TrayShadow = Backlight("#AD120A13");
+        private static readonly Brush TetPaperGlow = Backlight("#46E9A358");
+        private static readonly Geometry TetPetal = MakeTetPetal();
+
+        private static Geometry MakeTetPetal()
+        {
+            var petal = Geometry.Parse("M -1.18,.10 C -.71,-.91 .46,-1.04 1.21,-.31 C 1.14,.55 .08,.96 -.37,.69 Z");
+            petal.Freeze();
+            return petal;
+        }
 
         private sealed class Diorama
         {
             internal readonly string AssetName;
             internal readonly Action<Rig> Model;
+            internal readonly Action<Rig> LacquerModel;
             internal readonly string BaseColor;
             internal readonly string Surface;
-            internal readonly Lazy<BitmapSource> Image;
+            private readonly Lazy<BitmapSource> originalStill;
+            private readonly Lazy<BitmapSource> version2Still;
             internal readonly Brush Light;
             internal readonly Brush Flecks;
             internal readonly Effect Motion;
-            private WeakReference<byte[][]> animationFrames;
+            private readonly Lazy<FrameArchive> originalArchive;
+            private readonly Lazy<FrameArchive> version2Archive;
 
-            internal Diorama(string assetName, Action<Rig> model, string baseColor, string surface, string glow, string accent, Effect motion)
+            internal Diorama(string assetName, Action<Rig> model, string baseColor, string surface, string glow, string accent, Effect motion, Action<Rig> lacquerModel = null)
             {
                 AssetName = assetName;
                 Model = model;
+                LacquerModel = lacquerModel;
                 BaseColor = baseColor;
                 Surface = surface;
-                Image = new Lazy<BitmapSource>(() => LoadStill(this));
+                originalArchive = new Lazy<FrameArchive>(() => ReadArchive(this, false));
+                version2Archive = new Lazy<FrameArchive>(() => ReadArchive(this, true));
+                originalStill = new Lazy<BitmapSource>(() => LoadStill(this, false));
+                version2Still = new Lazy<BitmapSource>(() => LoadStill(this, true));
                 Light = Backlight(glow);
                 Flecks = Ink(accent);
                 Motion = motion;
             }
 
-            internal byte[][] GetAnimationFrames()
+            internal BitmapSource Still(bool version2)
             {
-                byte[][] frames;
-                if (animationFrames != null && animationFrames.TryGetTarget(out frames)) return frames;
-                frames = ReadFrames(this, true);
-                if (frames != null) animationFrames = new WeakReference<byte[][]>(frames);
-                return frames;
+                return version2 ? version2Still.Value ?? originalStill.Value : originalStill.Value;
+            }
+
+            internal FrameArchive GetArchive(bool version2)
+            {
+                return version2 ? version2Archive.Value : originalArchive.Value;
             }
         }
 
         private static readonly Diorama Apricot = new Diorama("LunarNewYearApricot", scene => BuildTet(scene, true), "#6C3943",
-            "#482730", "#6BBC754A", "#F7D373", Effect.Petals);
+            "#482730", "#6BBC754A", "#F7D373", Effect.Petals, rig => BuildSpringGate(rig, true));
 
         private static readonly Dictionary<HolidayTheme, Diorama> Scenes = new Dictionary<HolidayTheme, Diorama>
         {
             { HolidayTheme.LunarNewYear, new Diorama("LunarNewYear", scene => BuildTet(scene, false), "#6C3943",
-                "#482730", "#6BB66D80", "#F6ACBB", Effect.Petals) },
+                "#482730", "#6BB66D80", "#F6ACBB", Effect.Petals, rig => BuildSpringGate(rig, false)) },
             { HolidayTheme.NewYear, new Diorama("NewYear", BuildNewYear, "#354A76",
                 "#2B3657", "#647275DD", "#FFE1AF", Effect.Sparks) },
             { HolidayTheme.HungKings, new Diorama("HungKings", BuildHungKings, "#745032",
-                "#4F3728", "#60D7A457", "#FFE6A4", Effect.None) },
+                "#4F3728", "#60D7A457", "#FFE6A4", Effect.None, BuildLacBird) },
             { HolidayTheme.Reunification, new Diorama("Reunification", BuildReunification, "#4B6554",
                 "#384938", "#64C6BD87", "#FFE0A3", Effect.None) },
             { HolidayTheme.LabourDay, new Diorama("LabourDay", BuildLabourDay, "#50516C",
@@ -72,9 +90,9 @@ namespace NghiLe
             { HolidayTheme.VietnamCultureDay, new Diorama("VietnamCultureDay", BuildCultureDay, "#43675D",
                 "#2D4846", "#63A1D6AC", "#F9D89F", Effect.None) },
             { HolidayTheme.MidAutumn, new Diorama("MidAutumn", BuildMidAutumn, "#574569",
-                "#3C2C50", "#64AE87DB", "#FFDF9E", Effect.None) },
+                "#3C2C50", "#64AE87DB", "#FFDF9E", Effect.None, BuildStarLantern) },
             { HolidayTheme.Christmas, new Diorama("Christmas", BuildChristmas, "#446657",
-                "#334943", "#6667A78F", "#F4FCFF", Effect.Snow) }
+                "#334943", "#6667A78F", "#F4FCFF", Effect.Snow, BuildCrystalOrnament) }
         };
 
         internal static bool Supports(HolidayTheme? theme)
@@ -90,54 +108,100 @@ namespace NghiLe
         }
 
         internal static bool Draw(DrawingContext context, HolidayTheme theme, Size size, bool horizontal,
-            bool compact, bool celebrating, bool apricot, Playback playback, double phase, double entrance)
+            bool compact, bool celebrating, bool apricot, Playback playback, double phase, double entrance, bool version2, Rect editorialArtwork)
         {
             var scene = SceneFor(theme, apricot);
             double modelPhase = phase;
-            if (theme == HolidayTheme.VietnamCultureDay)
+            if (!version2 && theme == HolidayTheme.VietnamCultureDay)
                 modelPhase = Math.Min(1.0 / 3, entrance / 4);
-            var image = playback == null ? scene.Image.Value : playback.Frame(theme, apricot, modelPhase) ?? scene.Image.Value;
+            var image = playback == null ? scene.Still(version2) :
+                playback.Frame(theme, apricot, modelPhase, version2) ?? scene.Still(version2);
             if (image == null) return false;
 
             double top = horizontal ? 2 : celebrating ? 8 : 3;
             double height = horizontal ? 56 : celebrating ? 83 : CountdownInset(compact) - top - 2;
             double width = height * Aspect;
             double left = horizontal ? 7 : (size.Width - width) / 2;
-            var bounds = new Rect(left, top, width, height);
+            var bounds = editorialArtwork.IsEmpty ? new Rect(left, top, width, height) :
+                HolidayScene.FillArtwork(editorialArtwork, Aspect);
+            width = bounds.Width;
+            height = bounds.Height;
+            left = bounds.X;
+            top = bounds.Y;
             context.DrawEllipse(scene.Light, null,
                 new Point(bounds.X + width * .54, bounds.Y + height * .52), width * .53, height * .49);
+            if (theme == HolidayTheme.LunarNewYear && !version2)
+                context.DrawEllipse(TetPaperGlow, null, new Point(left + width * .37, top + height * .48),
+                    width * .42, height * .50);
+            bool animateVersion2 = version2 && playback != null;
+            if (version2 && editorialArtwork.IsEmpty)
+                HolidayMotion.DrawBehind(context, theme, apricot, bounds, phase, animateVersion2);
             context.DrawEllipse(TrayShadow, null, new Point(left + width * .5, top + height * .945),
                 width * .462, height * .055);
+            if (animateVersion2)
+            {
+                context.PushClip(new RectangleGeometry(bounds));
+                context.PushTransform(HolidayMotion.ArtworkPose(bounds, phase, !editorialArtwork.IsEmpty));
+            }
             context.DrawImage(image, bounds);
+            if (animateVersion2)
+            {
+                context.Pop();
+                context.Pop();
+            }
 
-            if (playback != null && scene.Motion != Effect.None)
+            if (animateVersion2)
+                HolidayMotion.DrawForeground(context, theme, apricot, bounds, phase, horizontal || compact);
+            else if (playback != null && scene.Motion != Effect.None)
                 DrawMotion(context, scene, bounds, phase, horizontal || compact);
             return true;
         }
 
         private static void DrawMotion(DrawingContext context, Diorama scene, Rect bounds, double phase, bool small)
         {
-            int count = scene.Motion == Effect.Petals ? 2 : small ? 2 : 4;
+            if (scene.Motion == Effect.Petals)
+            {
+                DrawTetPetals(context, scene.Flecks, bounds, phase, small ? 2 : 3);
+                return;
+            }
+
+            int count = small ? 2 : 4;
             for (int index = 0; index < count; index++)
             {
-                double travel = scene.Motion == Effect.Petals ? HolidayScene.SpringPetalProgress(phase, index) :
-                    (phase + index * .273) % 1;
+                double travel = (phase + index * .273) % 1;
                 if (travel <= 0 || travel >= 1) continue;
                 double sway = .055 * Math.Sin((travel + index * .31) * Math.PI * 2);
-                double x = scene.Motion == Effect.Petals ? .72 + sway + index * .074 - travel * .15
-                    : .15 + (index * .339 % .74) + sway;
-                double y;
-                switch (scene.Motion)
-                {
-                    case Effect.Sparks: y = .15 + (index % 3) * .14 - travel * .09; break;
-                    default: y = .19 + travel * .65; break;
-                }
+                double x = .15 + (index * .339 % .74) + sway;
+                double y = scene.Motion == Effect.Sparks ? .15 + (index % 3) * .14 - travel * .09 : .19 + travel * .65;
                 double pulse = Math.Sin(travel * Math.PI);
                 double radius = scene.Motion == Effect.Sparks ? .6 + pulse * .65 : .88;
                 context.PushOpacity(pulse * .56);
                 context.DrawEllipse(scene.Flecks, null, new Point(bounds.X + bounds.Width * x, bounds.Y + bounds.Height * y),
-                    scene.Motion == Effect.Petals ? 1.08 + .25 * Math.Sin(travel * 12) : radius,
-                    scene.Motion == Effect.Petals ? .72 : radius);
+                    radius, radius);
+                context.Pop();
+            }
+        }
+
+        private static void DrawTetPetals(DrawingContext context, Brush color, Rect bounds, double phase, int count)
+        {
+            for (int index = 0; index < count; index++)
+            {
+                double fall = HolidayScene.SpringPetalProgress(phase, index);
+                if (fall <= 0 || fall >= 1) continue;
+
+                double flutter = (fall * 1.3 + index * .24) * 2 * Math.PI;
+                double x = .77 + (index % 2) * .07 - fall * (.08 + index * .027) + .033 * Math.Sin(flutter);
+                double y = .20 + index * .06 + .52 * fall;
+                double size = (index == 1 ? .027 : .021) * bounds.Height;
+                var pose = Matrix.Identity;
+                pose.Scale(size, size * (.56 + .44 * Math.Abs(Math.Cos(flutter))));
+                pose.Rotate(-24 + 53 * Math.Sin(flutter));
+                pose.Translate(bounds.X + bounds.Width * x, bounds.Y + bounds.Height * y);
+
+                context.PushOpacity(Math.Sin(fall * Math.PI) * (index == 1 ? .83 : .64));
+                context.PushTransform(new MatrixTransform(pose));
+                context.DrawGeometry(color, null, TetPetal);
+                context.Pop();
                 context.Pop();
             }
         }

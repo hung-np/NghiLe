@@ -139,6 +139,12 @@ namespace NghiLe
             border.Freeze();
             foreach (var button in pinnedBar.Children.OfType<Button>())
             {
+                if (config.MotionV2)
+                {
+                    ApplyVersion2Button(button);
+                    continue;
+                }
+                button.ClearValue(System.Windows.Controls.Control.TemplateProperty);
                 button.Foreground = caption;
                 button.Background = fill;
                 button.BorderBrush = border;

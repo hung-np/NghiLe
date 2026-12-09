@@ -46,19 +46,23 @@ namespace NghiLe
             monthTitle.VerticalAlignment = VerticalAlignment.Center;
             monthTitle.Margin = new Thickness(8, 0, 4, 0);
             navigation.Children.Add(monthTitle);
-            Children.Add(navigation);
+            var monthGrid = new StackPanel();
+            monthGrid.Children.Add(navigation);
 
             var weekdays = new UniformGrid { Columns = 7, Margin = new Thickness(0, 8, 0, 3) };
             foreach (string weekday in new[] { "T2", "T3", "T4", "T5", "T6", "T7", "CN" })
             {
-                var label = Text(weekday, 12, "PanelMuted");
+                var label = Text(weekday, 12, weekday == "T7" || weekday == "CN" ? "PanelGold" : "PanelMuted");
+                label.FontWeight = FontWeights.SemiBold;
                 label.TextAlignment = TextAlignment.Center;
                 weekdays.Children.Add(label);
             }
-            Children.Add(weekdays);
+            monthGrid.Children.Add(weekdays);
             KeyboardNavigation.SetTabNavigation(days, KeyboardNavigationMode.Once);
             KeyboardNavigation.SetDirectionalNavigation(days, KeyboardNavigationMode.Contained);
-            Children.Add(days);
+            monthGrid.Children.Add(days);
+            Children.Add(new Border { Child = monthGrid, Padding = new Thickness(10), CornerRadius = new CornerRadius(12),
+                Background = BrushFor("PanelRail"), BorderBrush = BrushFor("PanelDivider"), BorderThickness = new Thickness(1) });
             var legend = Text("Số nhỏ là ngày/tháng âm lịch · N là tháng nhuận · ● là dịp đang theo dõi", 12, "PanelMuted");
             legend.TextWrapping = TextWrapping.Wrap;
             legend.Margin = new Thickness(1, 6, 0, 10);
@@ -117,7 +121,8 @@ namespace NghiLe
             var lunar = VietnameseCalendar.Convert(day);
             var events = OnDate(day);
             var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var solar = Text(day.Day.ToString(CultureInfo.InvariantCulture), 17, "PanelInk");
+            bool weekend = day.DayOfWeek == DayOfWeek.Saturday || day.DayOfWeek == DayOfWeek.Sunday;
+            var solar = Text(day.Day.ToString(CultureInfo.InvariantCulture), 17, weekend || day == today ? "PanelGold" : "PanelInk");
             solar.FontFamily = Widget.CounterFont;
             solar.TextAlignment = TextAlignment.Center;
             if (day == today) solar.TextDecorations = TextDecorations.Underline;
@@ -138,7 +143,7 @@ namespace NghiLe
                 + ", " + lunar.Description;
             if (events.Length > 0) description += " · " + string.Join(", ", events.Select(item => item.Name));
             var button = new Button { Content = cell, Name = "CalendarDay" + day.Day, Tag = day, ToolTip = description,
-                MinHeight = 43, Margin = new Thickness(1), Padding = new Thickness(3, 1, 3, 1),
+                MinHeight = 46, Margin = new Thickness(2), Padding = new Thickness(4, 2, 4, 2),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(button, description);
             button.Click += (s, e) => SelectDay(day, true);

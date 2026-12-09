@@ -1,6 +1,6 @@
 using System;
 using System.Globalization;
-using System.Media;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -21,7 +21,31 @@ namespace NghiLe
     {
         internal const int MaximumSeconds = 999 * 3600 + 59 * 60 + 59;
         internal const int DefaultSeconds = 30 * 60;
+        internal const string DefaultName = "Hẹn giờ";
+        internal const int MaxNameLength = 48;
+        internal const int DefaultFocusMinutes = 25;
+        internal const int DefaultRestMinutes = 5;
+        internal const int MaximumPhaseMinutes = 240;
+        public Guid Id { get; set; }
+        public string Name { get; set; }
+        public bool ChainEnabled { get; set; }
+        public TimerStage[] Stages { get; set; }
+        public int StageIndex { get; set; }
+        public TimerSchedule Schedule { get; set; }
+        public long CalendarTargetUtcTicks { get; set; }
+        public int[] WarningMinutes { get; set; }
+        public int[] DeliveredWarningMinutes { get; set; }
+        public TimerSound Sound { get; set; }
+        public long PhaseStartedUtcTicks { get; set; }
+        public int PlannedSeconds { get; set; }
         public int DurationSeconds { get; set; }
+        public int CountdownSeconds { get; set; }
+        public bool FocusMode { get; set; }
+        public int FocusMinutes { get; set; }
+        public int RestMinutes { get; set; }
+        public bool AutoAdvance { get; set; }
+        public bool RestPhase { get; set; }
+        public string[] PendingAlerts { get; set; }
         public TimerState State { get; set; }
         public long DeadlineUtcTicks { get; set; }
         public long PausedTicks { get; set; }
@@ -33,15 +57,54 @@ namespace NghiLe
         public double? CompactHeight { get; set; }
         public bool Visible { get; set; }
 
-        public TimerSession() { DurationSeconds = DefaultSeconds; Scale = 1; }
+        public TimerSession()
+        {
+            DurationSeconds = DefaultSeconds;
+            FocusMinutes = DefaultFocusMinutes;
+            RestMinutes = DefaultRestMinutes;
+            Scale = 1;
+        }
+
+        internal static string CleanName(string name)
+        {
+            name = (name ?? "").Trim();
+            return name.Length <= MaxNameLength ? name : name.Substring(0, MaxNameLength).TrimEnd();
+        }
+
+        internal static bool ValidPhase(int minutes)
+        {
+            return minutes >= 1 && minutes <= MaximumPhaseMinutes;
+        }
 
         internal TimerSession Copy() { return (TimerSession)MemberwiseClone(); }
 
         internal static void Normalize(TimerSession session)
         {
             if (session == null) return;
-            if (session.DurationSeconds < 1 || session.DurationSeconds > MaximumSeconds)
+            if (session.Id == Guid.Empty) session.Id = Guid.NewGuid();
+            if (!TimerSchedule.ValidTicks(session.CalendarTargetUtcTicks)) session.CalendarTargetUtcTicks = 0;
+            if (session.DurationSeconds < 1 || (session.CalendarTargetUtcTicks == 0 && session.DurationSeconds > MaximumSeconds))
                 session.DurationSeconds = DefaultSeconds;
+            session.Stages = TimerStage.Normalize(session.Stages);
+            session.ChainEnabled = session.ChainEnabled && session.Stages.Length > 0;
+            session.StageIndex = Math.Max(0, Math.Min(session.StageIndex, session.Stages.Length - 1));
+            if (session.ChainEnabled) session.FocusMode = false;
+            session.Schedule = TimerSchedule.Normalize(session.Schedule);
+            session.WarningMinutes = CountdownTimer.NormalizeWarnings(session.WarningMinutes);
+            session.DeliveredWarningMinutes = CountdownTimer.NormalizeWarnings(session.DeliveredWarningMinutes);
+            if (!Enum.IsDefined(typeof(TimerSound), session.Sound)) session.Sound = TimerSound.Default;
+            if (!TimerSchedule.ValidTicks(session.PhaseStartedUtcTicks)) session.PhaseStartedUtcTicks = 0;
+            if (session.PlannedSeconds < 1) session.PlannedSeconds = session.DurationSeconds;
+            session.Name = CleanName(session.Name);
+            if (session.Name.Length == 0) session.Name = DefaultName;
+            if (session.CountdownSeconds < 1 || session.CountdownSeconds > MaximumSeconds)
+                session.CountdownSeconds = session.FocusMode || session.ChainEnabled || session.CalendarTargetUtcTicks != 0
+                    ? DefaultSeconds : session.DurationSeconds;
+            if (!ValidPhase(session.FocusMinutes)) session.FocusMinutes = DefaultFocusMinutes;
+            if (!ValidPhase(session.RestMinutes)) session.RestMinutes = DefaultRestMinutes;
+            if (!session.FocusMode) session.RestPhase = false;
+            session.PendingAlerts = (session.PendingAlerts ?? new string[0])
+                .Where(label => !string.IsNullOrWhiteSpace(label)).ToArray();
             if (!ValidCoordinate(session.X) || !ValidCoordinate(session.Y)) session.X = session.Y = null;
             session.Scale = WidgetSize.Clamp(session.Scale);
             if (!ValidCoordinate(session.CompactWidth) || !ValidCoordinate(session.CompactHeight) ||
@@ -66,14 +129,42 @@ namespace NghiLe
         }
     }
 
-    internal sealed class CountdownTimer : IDisposable
+    internal sealed partial class CountdownTimer : IDisposable
     {
         private readonly Func<DateTime> utcNow;
         private readonly DispatcherTimer tick = new DispatcherTimer();
         private DateTime deadline;
         private TimeSpan remaining;
 
+        internal TimerSession Profile { get; private set; }
         internal TimeSpan Duration { get; private set; }
+        internal string PhaseName
+        {
+            get
+            {
+                if (IsCalendarCountdown) return "Đếm tới sự kiện";
+                if (HasChain) return CurrentStage.Name;
+                if (Profile.FocusMode) return Profile.RestPhase ? "Nghỉ" : "Tập trung";
+                return "";
+            }
+        }
+        internal string Label { get { return PhaseName.Length > 0 ? Profile.Name + " · " + PhaseName : Profile.Name; } }
+        internal bool CanToggle { get { return !IsCalendarCountdown || State == TimerState.Finished; } }
+        internal bool CanExtend { get { return (State == TimerState.Running || State == TimerState.Paused) &&
+            !IsCalendarCountdown && Duration.TotalSeconds < TimerSession.MaximumSeconds; } }
+        internal string PrimaryAction
+        {
+            get
+            {
+                if (!CanToggle) return "Đếm tới giờ sự kiện";
+                if (IsCalendarCountdown) return "Đặt lại";
+                if (State == TimerState.Running) return "Tạm dừng";
+                if (State == TimerState.Finished && HasNextStage) return "Chạy chặng kế tiếp";
+                if (State == TimerState.Paused) return "Tiếp tục";
+                if (State == TimerState.Finished) return Profile.FocusMode ? (Profile.RestPhase ? "Bắt đầu tập trung" : "Bắt đầu nghỉ") : "Bắt đầu lại";
+                return "Bắt đầu";
+            }
+        }
         internal TimerState State { get; private set; }
         internal int Seconds { get; private set; }
         internal long OvertimeSeconds { get; private set; }
@@ -92,28 +183,32 @@ namespace NghiLe
         internal event Action SessionChanged;
         internal event Action Finished;
 
-        internal CountdownTimer(Func<DateTime> clock = null, TimerSession session = null)
+        internal CountdownTimer(Func<DateTime> clock = null, TimerSession session = null, bool deferTracking = false)
         {
             utcNow = clock ?? (() => DateTime.UtcNow);
-            TimerSession.Normalize(session);
-            Duration = TimeSpan.FromSeconds(session == null ? TimerSession.DefaultSeconds : session.DurationSeconds);
+            Profile = session == null ? new TimerSession() : session.Copy();
+            TimerSession.Normalize(Profile);
+            Duration = TimeSpan.FromSeconds(Profile.DurationSeconds);
             remaining = Duration;
             Seconds = (int)Duration.TotalSeconds;
             tick.Tick += (s, e) => Refresh();
-            if (session == null) return;
 
-            State = session.State;
+            State = Profile.State;
             if (State == TimerState.Paused)
             {
-                remaining = TimeSpan.FromTicks(session.PausedTicks);
+                remaining = TimeSpan.FromTicks(Profile.PausedTicks);
                 Seconds = (int)Math.Ceiling(remaining.TotalSeconds);
             }
             if (State == TimerState.Running || State == TimerState.Finished)
-            {
-                deadline = new DateTime(session.DeadlineUtcTicks, DateTimeKind.Utc);
-                Refresh();
-                tick.Start();
-            }
+                deadline = new DateTime(Profile.DeadlineUtcTicks, DateTimeKind.Utc);
+            if (!deferTracking) ResumeTracking();
+        }
+
+        internal void ResumeTracking()
+        {
+            if (State != TimerState.Running && State != TimerState.Finished) return;
+            Refresh();
+            tick.Start();
         }
 
         internal void SaveTo(TimerSession session)
@@ -124,14 +219,61 @@ namespace NghiLe
             session.PausedTicks = State == TimerState.Paused ? remaining.Ticks : 0;
         }
 
+        internal void SetName(string name)
+        {
+            name = TimerSession.CleanName(name);
+            if (name.Length == 0 || name == Profile.Name) return;
+            Profile.Name = name;
+            PublishSession();
+        }
+
+        internal void ConfigureFocus(bool enabled, int focusMinutes, int restMinutes, bool autoAdvance)
+        {
+            if (!TimerSession.ValidPhase(focusMinutes) || !TimerSession.ValidPhase(restMinutes)) return;
+            bool modeChanged = enabled != Profile.FocusMode;
+            if (IsCalendarCountdown || (modeChanged && !CanStartNew)) return;
+            if (enabled) Profile.ChainEnabled = false;
+            Profile.FocusMode = enabled;
+            Profile.FocusMinutes = focusMinutes;
+            Profile.RestMinutes = restMinutes;
+            Profile.AutoAdvance = autoAdvance;
+            if (modeChanged || (enabled && State == TimerState.Ready)) Reset();
+            else PublishSession();
+        }
+
+        private TimeSpan PhaseDuration()
+        {
+            return TimeSpan.FromMinutes(Profile.RestPhase ? Profile.RestMinutes : Profile.FocusMinutes);
+        }
+
+        internal void ExtendOneMinute()
+        {
+            if (!CanExtend) return;
+            if (State == TimerState.Running)
+            {
+                var previousDeadline = deadline;
+                Refresh();
+                if (!CanExtend || deadline != previousDeadline) return;
+            }
+            var extension = TimeSpan.FromSeconds(Math.Min(60, TimerSession.MaximumSeconds - Duration.TotalSeconds));
+            Duration += extension;
+            remaining += extension;
+            if (State == TimerState.Running)
+            {
+                deadline = deadline.Add(extension);
+                ScheduleBoundary(deadline - utcNow());
+            }
+            PublishSession();
+        }
+
         internal void SetDuration(TimeSpan duration)
         {
-            if (duration.TotalSeconds < 1 || duration.TotalSeconds > TimerSession.MaximumSeconds) return;
+            if (Profile.FocusMode || HasChain || IsCalendarCountdown || duration.TotalSeconds < 1 || duration.TotalSeconds > TimerSession.MaximumSeconds) return;
+            Profile.CountdownSeconds = (int)duration.TotalSeconds;
             Duration = remaining = duration;
             if (State == TimerState.Running)
             {
-                deadline = utcNow().Add(duration);
-                ScheduleBoundary(duration);
+                BeginStage(utcNow());
             }
             if (State == TimerState.Finished)
             {
@@ -143,28 +285,63 @@ namespace NghiLe
 
         internal void Toggle()
         {
+            if (!CanToggle) return;
+            if (IsCalendarCountdown)
+            {
+                ClearCalendarTarget();
+                return;
+            }
             if (State == TimerState.Running)
             {
+                var previousDeadline = deadline;
                 Refresh();
-                if (State != TimerState.Running) return;
+                if (State != TimerState.Running || deadline != previousDeadline) return;
                 State = TimerState.Paused;
                 tick.Stop();
                 PublishSession();
                 return;
             }
 
-            if (State != TimerState.Paused) remaining = Duration;
-            deadline = utcNow().Add(remaining);
+            if (State == TimerState.Finished)
+            {
+                if (HasChain) AdvanceChain();
+                else
+                {
+                    if (Profile.FocusMode) Profile.RestPhase = !Profile.RestPhase;
+                    Duration = Profile.FocusMode ? PhaseDuration() : TimeSpan.FromSeconds(Profile.CountdownSeconds);
+                }
+            }
+            if (State == TimerState.Paused) StartAt(utcNow());
+            else BeginStage(utcNow());
+            PublishSession();
+        }
+
+        private void StartAt(DateTime now)
+        {
+            deadline = now.Add(remaining);
             State = TimerState.Running;
             ScheduleBoundary(remaining);
             tick.Start();
-            PublishSession();
         }
 
         internal void Reset()
         {
+            var now = utcNow();
+            if (State == TimerState.Running || State == TimerState.Paused)
+            {
+                var left = State == TimerState.Running ? deadline - now : remaining;
+                RecordFocus(now, false, left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            }
             tick.Stop();
             State = TimerState.Ready;
+            if (IsCalendarCountdown && Profile.Schedule != null)
+                Profile.Schedule.LastUtcTicks = Profile.CalendarTargetUtcTicks;
+            Profile.CalendarTargetUtcTicks = 0;
+            Profile.PhaseStartedUtcTicks = 0;
+            Profile.StageIndex = 0;
+            Profile.RestPhase = false;
+            Duration = HasChain ? TimeSpan.FromSeconds(CurrentStage.Seconds) :
+                Profile.FocusMode ? PhaseDuration() : TimeSpan.FromSeconds(Profile.CountdownSeconds);
             remaining = Duration;
             PublishSession();
         }
@@ -172,7 +349,8 @@ namespace NghiLe
         internal void Refresh()
         {
             if (State != TimerState.Running && State != TimerState.Finished) return;
-            var delta = deadline - utcNow();
+            var now = utcNow();
+            var delta = deadline - now;
             if (State == TimerState.Finished)
             {
                 ScheduleBoundary(delta);
@@ -185,10 +363,26 @@ namespace NghiLe
             }
             if (delta <= TimeSpan.Zero)
             {
-                remaining = TimeSpan.Zero;
-                State = TimerState.Finished;
-                OvertimeSeconds = (long)Math.Floor(-delta.TotalSeconds);
-                ScheduleBoundary(delta);
+                RecordFocus(deadline, true, TimeSpan.Zero);
+                Profile.PendingAlerts = Profile.PendingAlerts.Concat(new[] { Label }).ToArray();
+                if (!IsCalendarCountdown && HasNextStage && CurrentStage.AutoNext)
+                {
+                    AdvanceChain();
+                    BeginStage(now);
+                }
+                else if (!IsCalendarCountdown && Profile.FocusMode && Profile.AutoAdvance)
+                {
+                    Profile.RestPhase = !Profile.RestPhase;
+                    Duration = PhaseDuration();
+                    BeginStage(now);
+                }
+                else
+                {
+                    remaining = TimeSpan.Zero;
+                    State = TimerState.Finished;
+                    OvertimeSeconds = (long)Math.Floor(-delta.TotalSeconds);
+                    ScheduleBoundary(delta);
+                }
                 PublishSession();
                 if (Finished != null) Finished();
                 return;
@@ -196,6 +390,7 @@ namespace NghiLe
 
             ScheduleBoundary(delta);
             remaining = delta < Duration ? delta : Duration;
+            CheckWarnings(delta);
             if (Seconds != (int)Math.Ceiling(remaining.TotalSeconds)) Publish();
         }
 
@@ -248,7 +443,7 @@ namespace NghiLe
                 timer.Refresh();
                 if (timer.Seconds != 0 || timer.State != TimerState.Finished || completions != 1) return false;
                 timer.Reset();
-                return timer.State == TimerState.Ready && timer.Seconds == 180 && CheckRestore();
+                return timer.State == TimerState.Ready && timer.Seconds == 180 && CheckRestore() && CheckFocusAndExtension();
             }
         }
 
@@ -304,6 +499,60 @@ namespace NghiLe
             }
         }
 
+        private static bool CheckFocusAndExtension()
+        {
+            var now = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            TimerSession saved;
+            using (var focus = new CountdownTimer(() => now))
+            using (var other = new CountdownTimer(() => now))
+            {
+                focus.SetName("Đọc sách");
+                focus.ConfigureFocus(true, 2, 1, false);
+                focus.Toggle();
+                other.SetName("Pha trà");
+                other.SetDuration(TimeSpan.FromMinutes(3));
+                other.Toggle();
+                now = now.AddSeconds(30);
+                focus.ExtendOneMinute();
+                other.Refresh();
+                if (focus.Seconds != 150 || other.Seconds != 150) return false;
+                focus.Toggle();
+                focus.ExtendOneMinute();
+                if (focus.State != TimerState.Paused || focus.Seconds != 210) return false;
+                now = now.AddMinutes(4);
+                focus.Toggle();
+                other.Refresh();
+                if (other.State != TimerState.Finished || focus.Seconds != 210 ||
+                    !other.Profile.PendingAlerts.SequenceEqual(new[] { "Pha trà" })) return false;
+                now = now.AddSeconds(210);
+                focus.Refresh();
+                focus.Refresh();
+                if (focus.State != TimerState.Finished || focus.Profile.RestPhase ||
+                    !focus.Profile.PendingAlerts.SequenceEqual(new[] { "Đọc sách · Tập trung" })) return false;
+                focus.Toggle();
+                if (!focus.Profile.RestPhase || focus.Seconds != 60) return false;
+                focus.ConfigureFocus(true, 3, 2, true);
+                if (focus.Seconds != 60) return false;
+                saved = focus.Profile.Copy();
+                saved.PendingAlerts = new string[0];
+                focus.SaveTo(saved);
+            }
+
+            now = now.AddHours(3);
+            using (var restored = new CountdownTimer(() => now, saved, true))
+            {
+                int alerts = 0;
+                restored.Finished += () => alerts++;
+                restored.ResumeTracking();
+                restored.Refresh();
+                if (restored.State != TimerState.Running || restored.Profile.RestPhase || restored.Seconds != 180 ||
+                    alerts != 1 || !restored.Profile.PendingAlerts.SequenceEqual(new[] { "Đọc sách · Nghỉ" })) return false;
+                restored.Reset();
+                restored.ConfigureFocus(false, 3, 2, true);
+                return restored.State == TimerState.Ready && restored.Seconds == TimerSession.DefaultSeconds;
+            }
+        }
+
         public void Dispose() { tick.Stop(); }
     }
 
@@ -349,6 +598,7 @@ namespace NghiLe
                 var dial = new Grid { Width = 216, Height = 216, HorizontalAlignment = HorizontalAlignment.Center };
                 dial.Children.Add(DialOutline(205, 6, .19));
                 dial.Children.Add(DialOutline(183, 1, .24));
+                dial.Children.Add(DialTicks());
                 arc = new Path
                 {
                     StrokeThickness = 6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
@@ -400,9 +650,32 @@ namespace NghiLe
             return outline;
         }
 
+        private static Path DialTicks()
+        {
+            const double center = 108;
+            var geometry = new StreamGeometry();
+            using (var marks = geometry.Open())
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    double angle = i * Math.PI / 6;
+                    double x = Math.Sin(angle), y = -Math.Cos(angle);
+                    double inner = i % 3 == 0 ? 79 : 83;
+                    marks.BeginFigure(new Point(center + x * inner, center + y * inner), false, false);
+                    marks.LineTo(new Point(center + x * 87, center + y * 87), true, false);
+                }
+            }
+            geometry.Freeze();
+            var ticks = new Path { Data = geometry, StrokeThickness = 1, StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round, Opacity = .48, IsHitTestVisible = false };
+            ticks.SetResourceReference(Shape.StrokeProperty, "PanelGold");
+            return ticks;
+        }
+
         private static TextBlock ActionLabel(string text)
         {
             var label = new TextBlock { Text = text, FontSize = 12, TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 0) };
             label.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
             return label;
@@ -446,8 +719,10 @@ namespace NghiLe
             bool running = timer.State == TimerState.Running;
             bool paused = timer.State == TimerState.Paused;
             bool finished = timer.State == TimerState.Finished;
-            string action = running ? "Tạm dừng" : paused ? "Tiếp tục" : "Bắt đầu";
+            string action = timer.PrimaryAction;
             string message = finished ? "Hết giờ" : paused ? "Đã tạm dừng" : compact ? "" : running ? "Đang đếm" : "Sẵn sàng";
+            if (timer.PhaseName.Length > 0)
+                message = string.IsNullOrEmpty(message) ? timer.PhaseName : timer.PhaseName + " · " + message;
             PaintProgress(timer.Progress);
             if (status.Text != message)
             {
@@ -461,6 +736,7 @@ namespace NghiLe
             primary.Content = running ? "Ⅱ" : "▶";
             if (primaryLabel != null) primaryLabel.Text = action;
             AutomationProperties.SetName(primary, action);
+            primary.IsEnabled = timer.CanToggle;
             primary.ToolTip = action;
             reset.IsEnabled = timer.State != TimerState.Ready;
         }
@@ -486,11 +762,21 @@ namespace NghiLe
         private readonly TextBlock error;
         private readonly TimerReadout readout;
         private readonly Button apply;
+        private readonly StackPanel durationControls;
+        private readonly StackPanel focusControls;
+        private readonly Button modeButton;
+        private readonly TextBox focusMinutes;
+        private readonly TextBox restMinutes;
+        private readonly CheckBox autoAdvance;
+        private readonly Button applyFocus;
+        private readonly Button skipStage;
+        private readonly TimerPresetEditor presetEditor;
         private TimeSpan? draft;
         private bool hasChanges;
         private bool fillingFields;
 
-        internal TimerSettingsPage(CountdownTimer timer, FrameworkElement theme, ResourceDictionary palette, Action<bool> showWidget)
+        internal TimerSettingsPage(CountdownTimer timer, FrameworkElement theme, ResourceDictionary palette,
+            Action<bool> showWidget, Func<TimerPreset[]> loadPresets, Action<TimerPreset[]> savePresets)
         {
             this.timer = timer;
             readout = new TimerReadout(timer, theme, false, Toggle);
@@ -532,9 +818,33 @@ namespace NghiLe
                 durationPanel.Margin = stacked ? new Thickness(0, 16, 0, 0) : new Thickness(6, 0, 0, 0);
             };
 
-            var heading = new TextBlock { Text = "Thời lượng", FontFamily = Widget.DisplayFont, FontSize = 24 };
+            modeButton = TimerReadout.ActionButton(theme, "", 0);
+            modeButton.MinHeight = 30;
+            modeButton.FontSize = 13;
+            modeButton.Name = "TimerModeButton";
+            modeButton.HorizontalAlignment = HorizontalAlignment.Left;
+            ToolTipService.SetShowOnDisabled(modeButton, true);
+            modeButton.Click += (s, e) =>
+            {
+                var profile = timer.Profile;
+                timer.ConfigureFocus(!profile.FocusMode, profile.FocusMinutes, profile.RestMinutes, profile.AutoAdvance);
+                FillFields();
+                FillFocusFields();
+            };
+            controls.Children.Add(modeButton);
+            skipStage = TimerReadout.ActionButton(theme, "Bỏ qua chặng", 0);
+            skipStage.MinHeight = 30;
+            skipStage.FontSize = 13;
+            skipStage.HorizontalAlignment = HorizontalAlignment.Left;
+            skipStage.Margin = new Thickness(0, 6, 0, 0);
+            skipStage.Click += (s, e) => timer.SkipStage();
+            controls.Children.Add(skipStage);
+
+            durationControls = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            controls.Children.Add(durationControls);
+            var heading = new TextBlock { Text = "Thời lượng", FontFamily = Widget.DisplayFont, FontSize = 20 };
             heading.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
-            controls.Children.Add(heading);
+            durationControls.Children.Add(heading);
             var units = new Grid { Margin = new Thickness(0, 7, 0, 0) };
             var labels = new[] { "Giờ", "Phút", "Giây" };
             var names = new[] { "TimerHours", "TimerMinutes", "TimerSeconds" };
@@ -582,13 +892,13 @@ namespace NghiLe
                 Grid.SetColumn(column, i);
                 units.Children.Add(column);
             }
-            controls.Children.Add(units);
+            durationControls.Children.Add(units);
             apply = TimerReadout.ActionButton(theme, "Áp dụng", 88, true);
             apply.MinHeight = 32;
             apply.HorizontalAlignment = HorizontalAlignment.Right;
             apply.Margin = new Thickness(0, 8, 0, 0);
             apply.Click += (s, e) => Commit(draft.Value);
-            controls.Children.Add(apply);
+            durationControls.Children.Add(apply);
 
             var presets = new Grid { Margin = new Thickness(0, 11, 0, 0) };
             foreach (int minutes in new[] { 5, 30, 60 })
@@ -603,7 +913,7 @@ namespace NghiLe
                 Grid.SetColumn(preset, index);
                 presets.Children.Add(preset);
             }
-            controls.Children.Add(presets);
+            durationControls.Children.Add(presets);
             error = new TextBlock
             {
                 FontSize = 12, TextWrapping = TextWrapping.Wrap,
@@ -611,7 +921,45 @@ namespace NghiLe
                 Visibility = Visibility.Collapsed
             };
             AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
-            controls.Children.Add(error);
+            durationControls.Children.Add(error);
+            presetEditor = new TimerPresetEditor(theme, loadPresets, savePresets, () => draft,
+                preset => { timer.SetName(preset.Name); Commit(TimeSpan.FromSeconds(preset.Seconds)); });
+            durationControls.Children.Add(presetEditor);
+
+            focusControls = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            controls.Children.Add(focusControls);
+            var stages = new Grid();
+            stages.ColumnDefinitions.Add(new ColumnDefinition());
+            stages.ColumnDefinitions.Add(new ColumnDefinition());
+            focusMinutes = AddPhaseField(stages, theme, 0, "Tập trung (phút)");
+            restMinutes = AddPhaseField(stages, theme, 1, "Nghỉ (phút)");
+            focusControls.Children.Add(stages);
+            autoAdvance = new CheckBox { Content = "Tự chuyển chặng", Margin = new Thickness(0, 9, 0, 0) };
+            autoAdvance.SetResourceReference(Control.ForegroundProperty, "PanelInk");
+            focusControls.Children.Add(autoAdvance);
+            applyFocus = TimerReadout.ActionButton(theme, "Lưu chu kỳ", 0, true);
+            applyFocus.MinHeight = 30;
+            applyFocus.HorizontalAlignment = HorizontalAlignment.Right;
+            applyFocus.Margin = new Thickness(0, 8, 0, 0);
+            applyFocus.Click += (s, e) =>
+            {
+                int focus, rest;
+                if (ReadPhaseFields(out focus, out rest))
+                    timer.ConfigureFocus(true, focus, rest, autoAdvance.IsChecked == true);
+            };
+            focusControls.Children.Add(applyFocus);
+            var phaseHint = new TextBlock
+            {
+                Text = "Mỗi chặng từ 1 đến 240 phút. Thời lượng mới áp dụng từ chặng kế tiếp khi đang đếm.",
+                FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
+            };
+            phaseHint.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
+            focusControls.Children.Add(phaseHint);
+            focusMinutes.TextChanged += (s, e) => RefreshFocusAction();
+            restMinutes.TextChanged += (s, e) => RefreshFocusAction();
+            autoAdvance.Checked += (s, e) => RefreshFocusAction();
+            autoAdvance.Unchecked += (s, e) => RefreshFocusAction();
+
             var divider = new Border { Height = 1, Opacity = .54, Margin = new Thickness(0, 13, 0, 11) };
             divider.SetResourceReference(Border.BackgroundProperty, "PanelLine");
             controls.Children.Add(divider);
@@ -625,6 +973,7 @@ namespace NghiLe
             openWidget.Click += (s, e) => showWidget(false);
             layouts.Children.Add(openWidget);
             var openCompact = TimerReadout.ActionButton(theme, "Thu gọn", 0);
+            openCompact.Name = "OpenCompactTimer";
             openCompact.MinHeight = 34;
             openCompact.FontSize = 12;
             openCompact.Margin = new Thickness(4, 0, 0, 0);
@@ -635,15 +984,57 @@ namespace NghiLe
             controls.Children.Add(layouts);
 
             FillFields();
+            FillFocusFields();
             Refresh();
             Loaded += (s, e) => { timer.Changed += Refresh; Refresh(); };
             Unloaded += (s, e) => timer.Changed -= Refresh;
         }
 
+        private static TextBox AddPhaseField(Grid stages, FrameworkElement theme, int column, string label)
+        {
+            var field = new StackPanel { Margin = column == 0 ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0) };
+            var input = new TextBox
+            {
+                Style = (Style)theme.FindResource("SettingsTextInput"),
+                Height = 34, MaxLength = 3, TextAlignment = TextAlignment.Center, FontSize = 15
+            };
+            AutomationProperties.SetName(input, label);
+            var caption = new TextBlock { Text = label, FontSize = 12, Margin = new Thickness(0, 0, 0, 4) };
+            caption.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
+            field.Children.Add(caption);
+            field.Children.Add(input);
+            Grid.SetColumn(field, column);
+            stages.Children.Add(field);
+            return input;
+        }
+
+        private bool ReadPhaseFields(out int focus, out int rest)
+        {
+            bool validFocus = TryRead(focusMinutes, TimerSession.MaximumPhaseMinutes, out focus);
+            bool validRest = TryRead(restMinutes, TimerSession.MaximumPhaseMinutes, out rest);
+            return validFocus && validRest && TimerSession.ValidPhase(focus) && TimerSession.ValidPhase(rest);
+        }
+
+        private void RefreshFocusAction()
+        {
+            int focus, rest;
+            applyFocus.IsEnabled = ReadPhaseFields(out focus, out rest) &&
+                (focus != timer.Profile.FocusMinutes || rest != timer.Profile.RestMinutes ||
+                (autoAdvance.IsChecked == true) != timer.Profile.AutoAdvance);
+        }
+
+        private void FillFocusFields()
+        {
+            focusMinutes.Text = timer.Profile.FocusMinutes.ToString(CultureInfo.InvariantCulture);
+            restMinutes.Text = timer.Profile.RestMinutes.ToString(CultureInfo.InvariantCulture);
+            autoAdvance.IsChecked = timer.Profile.AutoAdvance;
+            RefreshFocusAction();
+        }
+
         private void FillFields()
         {
             fillingFields = true;
-            var duration = timer.Duration;
+            var duration = TimeSpan.FromSeconds(timer.Profile.CountdownSeconds);
             fields[0].Text = ((int)duration.TotalHours).ToString("00", CultureInfo.InvariantCulture);
             fields[1].Text = duration.Minutes.ToString("00", CultureInfo.InvariantCulture);
             fields[2].Text = duration.Seconds.ToString("00", CultureInfo.InvariantCulture);
@@ -671,8 +1062,9 @@ namespace NghiLe
         private void ValidateDraft()
         {
             draft = ReadDraft();
+            if (presetEditor != null) presetEditor.RefreshSave();
             apply.IsEnabled = hasChanges && draft.HasValue;
-            readout.CanStart = !timer.CanStartNew || draft.HasValue;
+            readout.CanStart = timer.CanToggle && (!timer.CanStartNew || draft.HasValue);
             string message = draft.HasValue ? "" : "Nhập thời lượng lớn hơn 0. Phút và giây từ 0 đến 59.";
             if (error.Text == message) return;
             error.Text = message;
@@ -687,9 +1079,9 @@ namespace NghiLe
             FillFields();
         }
 
-        private void Toggle()
+        internal void Toggle()
         {
-            if (timer.CanStartNew && hasChanges)
+            if (!timer.Profile.FocusMode && !timer.HasChain && !timer.IsCalendarCountdown && timer.CanStartNew && hasChanges)
             {
                 if (!draft.HasValue) return;
                 Commit(draft.Value);
@@ -700,7 +1092,18 @@ namespace NghiLe
         private void Refresh()
         {
             readout.Refresh();
-            readout.CanStart = !timer.CanStartNew || draft.HasValue;
+            bool focusMode = timer.Profile.FocusMode && !timer.IsCalendarCountdown;
+            bool showDuration = !focusMode && !timer.HasChain && !timer.IsCalendarCountdown;
+            readout.CanStart = timer.CanToggle && (!showDuration || !timer.CanStartNew || draft.HasValue);
+            modeButton.Content = focusMode ? "Dùng hẹn giờ thường" : "Dùng chu kỳ tập trung";
+            modeButton.Visibility = showDuration || focusMode ? Visibility.Visible : Visibility.Collapsed;
+            modeButton.IsEnabled = timer.CanStartNew && !timer.IsCalendarCountdown && !timer.HasChain;
+            skipStage.Visibility = timer.HasChain && !timer.IsCalendarCountdown ? Visibility.Visible : Visibility.Collapsed;
+            skipStage.IsEnabled = timer.CanSkip;
+            modeButton.ToolTip = timer.CanStartNew ? null : "Đặt lại bộ đếm để đổi chế độ";
+            durationControls.Visibility = showDuration ? Visibility.Visible : Visibility.Collapsed;
+            focusControls.Visibility = focusMode ? Visibility.Visible : Visibility.Collapsed;
+            RefreshFocusAction();
         }
     }
 
@@ -712,7 +1115,13 @@ namespace NghiLe
         private readonly TextBlock label;
         private readonly TextBlock digits;
         private readonly ProgressBar progress;
+        private readonly ColumnDefinition actionColumn;
+        private readonly StackPanel actions;
         private readonly Button expand;
+        private readonly Button primary;
+        private readonly MenuItem extend;
+        private readonly MenuItem reset;
+        private readonly MenuItem skip;
 
         internal TimerCompactStrip(CountdownTimer timer, FrameworkElement theme, Action restore)
         {
@@ -739,20 +1148,36 @@ namespace NghiLe
             DockPanel.SetDock(progress, Dock.Bottom);
             layout.Children.Add(progress);
 
-            var row = new DockPanel { Margin = new Thickness(2, 0, 0, 2) };
-            label = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            actionColumn = new ColumnDefinition();
+            row.ColumnDefinitions.Add(actionColumn);
+            actions = new StackPanel { Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(actions, 2);
+            actions.SizeChanged += (s, e) =>
+            {
+                if (actions.Visibility == Visibility.Visible) actionColumn.MinWidth = e.NewSize.Width;
+            };
+            label = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(2, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             label.SetResourceReference(TextBlock.ForegroundProperty, "PanelGold");
-            DockPanel.SetDock(label, Dock.Left);
-            row.Children.Add(label);
             expand = TimerReadout.ActionButton(theme, "⤢", 28);
             expand.MinHeight = 24;
-            expand.Margin = new Thickness(8, 0, 0, 0);
+            expand.Margin = new Thickness(3, 0, 0, 0);
             expand.VerticalAlignment = VerticalAlignment.Center;
             expand.ToolTip = "Mở rộng widget (Ctrl + M)";
             AutomationProperties.SetName(expand, "Mở rộng widget");
             expand.Click += (s, e) => restore();
-            DockPanel.SetDock(expand, Dock.Right);
-            row.Children.Add(expand);
+            primary = TimerReadout.ActionButton(theme, "", 26, true);
+            primary.Name = "CompactTimerToggle";
+            primary.Margin = new Thickness(4, 0, 0, 0);
+            primary.MinHeight = 24;
+            primary.VerticalAlignment = VerticalAlignment.Center;
+            primary.Click += (s, e) => timer.Toggle();
+            actions.Children.Add(primary);
+            actions.Children.Add(expand);
 
             digits = new TextBlock
             {
@@ -761,19 +1186,32 @@ namespace NghiLe
             };
             digits.SetResourceReference(TextBlock.ForegroundProperty, "PanelInk");
             Typography.SetNumeralAlignment(digits, FontNumeralAlignment.Tabular);
-            row.Children.Add(new Viewbox { Child = digits, StretchDirection = StretchDirection.DownOnly,
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+            var numbers = new Viewbox { Child = digits, StretchDirection = StretchDirection.DownOnly, MaxWidth = 93,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(numbers, 1);
+            row.Children.Add(label);
+            row.Children.Add(numbers);
+            row.Children.Add(actions);
             layout.Children.Add(row);
             var surface = new Grid();
             surface.Children.Add(inlay);
             surface.Children.Add(layout);
             Child = surface;
             ToolTip = Instructions;
-            expand.IsKeyboardFocusedChanged += (s, e) => UpdateControls(IsMouseOver);
+            extend = new MenuItem { Header = "+1 phút" };
+            extend.Click += (s, e) => timer.ExtendOneMinute();
+            reset = new MenuItem { Header = "Đặt lại" };
+            reset.Click += (s, e) => timer.Reset();
+            ContextMenu = new ContextMenu();
+            ContextMenu.Items.Add(extend);
+            ContextMenu.Items.Add(reset);
+            skip = new MenuItem { Header = "Bỏ qua chặng" };
+            skip.Click += (s, e) => timer.SkipStage();
+            ContextMenu.Items.Add(skip);
             UpdateControls(false);
         }
 
-        internal bool IsExpandHovered { get { return expand.IsMouseOver; } }
+        internal bool IsActionHovered { get { return expand.IsMouseOver || primary.IsMouseOver; } }
 
         private void ApplyFrameSize(Border inlay, Size size)
         {
@@ -793,15 +1231,27 @@ namespace NghiLe
 
         internal void UpdateControls(bool mouseOver)
         {
-            expand.Opacity = mouseOver || expand.IsKeyboardFocused ? 1 : 0;
+            actions.Visibility = mouseOver ? Visibility.Visible : Visibility.Collapsed;
+            if (mouseOver) actions.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            actionColumn.MinWidth = mouseOver ? actions.DesiredSize.Width : 0;
+            actionColumn.Width = mouseOver ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         }
 
         internal void Refresh()
         {
-            label.Text = timer.State == TimerState.Finished ? "Hết giờ" : "Hẹn giờ";
+            label.Text = timer.Label;
+            label.ToolTip = timer.State == TimerState.Finished ? "Hết giờ · " + timer.Label : timer.Label;
             digits.Text = timer.DisplayTime;
-            string status = timer.State == TimerState.Paused ? "Đã tạm dừng" : null;
-            if (!Equals(digits.ToolTip, status)) digits.ToolTip = status;
+            digits.ToolTip = timer.State == TimerState.Paused ? "Đã tạm dừng" :
+                timer.State == TimerState.Finished ? "Hết giờ" : null;
+            primary.Content = timer.State == TimerState.Running ? "Ⅱ" : timer.State == TimerState.Finished ? "↻" : "▶";
+            primary.IsEnabled = timer.CanToggle;
+            primary.ToolTip = timer.PrimaryAction;
+            AutomationProperties.SetName(primary, timer.PrimaryAction);
+            extend.IsEnabled = timer.CanExtend;
+            reset.IsEnabled = timer.State != TimerState.Ready;
+            skip.Visibility = timer.HasChain && !timer.IsCalendarCountdown ? Visibility.Visible : Visibility.Collapsed;
+            skip.IsEnabled = timer.CanSkip;
             progress.Value = timer.Progress;
         }
     }
@@ -814,6 +1264,8 @@ namespace NghiLe
         private readonly Button compactButton;
         private readonly TimerReadout readout;
         private readonly Viewbox expandedFace;
+        private readonly TextBlock timerTitle;
+        private readonly CountdownTimer timer;
         private readonly TimerCompactStrip compactStrip;
         private readonly string expandedHelp;
         private bool compactMode;
@@ -827,7 +1279,7 @@ namespace NghiLe
 
         internal TimerWidgetWindow(CountdownTimer timer, ResourceDictionary theme, ResourceDictionary palette, Action edit)
         {
-            Title = "Hẹn giờ · " + Widget.ProductName;
+            this.timer = timer;
             Width = designSize.Width;
             Height = designSize.Height;
             ShowInTaskbar = false;
@@ -867,16 +1319,16 @@ namespace NghiLe
             header.Children.Add(editButton);
             header.Children.Add(closeButton);
             header.Children.Add(compactButton);
-            var title = new TextBlock
+            timerTitle = new TextBlock
             {
-                Text = "Hẹn giờ", FontSize = 14, TextAlignment = TextAlignment.Center,
+                FontSize = 14, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "Kéo mặt đồng hồ để di chuyển. Kéo cạnh hoặc góc để đổi kích thước. Dùng Ctrl + phím mũi tên để di chuyển bằng bàn phím."
             };
-            title.SetResourceReference(TextBlock.ForegroundProperty, "PanelGold");
-            expandedHelp = (string)title.ToolTip;
+            timerTitle.SetResourceReference(TextBlock.ForegroundProperty, "PanelGold");
+            expandedHelp = (string)timerTitle.ToolTip;
             AutomationProperties.SetHelpText(this, expandedHelp);
-            header.Children.Add(title);
+            header.Children.Add(timerTitle);
             content.Children.Add(header);
             readout = new TimerReadout(timer, this, true, timer.Toggle);
             content.Children.Add(readout);
@@ -929,7 +1381,7 @@ namespace NghiLe
                 var point = e.GetPosition(this);
                 if (resizeEdge == WidgetEdge.None)
                 {
-                    Cursor = WidgetSize.ResizeCursor(ResizeEdgeAt(point)) ?? Cursors.SizeAll;
+                    Cursor = WidgetSize.ResizeCursor(ResizeEdgeAt(point));
                     return;
                 }
                 ResizeAt(PointToScreen(point));
@@ -946,6 +1398,7 @@ namespace NghiLe
             PreviewKeyDown += HandleKey;
             timer.Changed += Refresh;
             Closed += (s, e) => timer.Changed -= Refresh;
+            Refresh();
         }
 
         private Rect Bounds { get { return new Rect(Left, Top, Width, Height); } }
@@ -1037,14 +1490,19 @@ namespace NghiLe
 
         private void Refresh()
         {
+            Title = timer.Profile.Name + " · " + Widget.ProductName;
             if (compactMode) compactStrip.Refresh();
-            else readout.Refresh();
+            else
+            {
+                timerTitle.Text = timer.Profile.Name;
+                readout.Refresh();
+            }
         }
 
         private WidgetEdge ResizeEdgeAt(Point point)
         {
             if (compactMode)
-                return compactStrip.IsExpandHovered ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize, 6, 11);
+                return compactStrip.IsActionHovered ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize, 6, 11);
             return editButton.IsMouseOver || closeButton.IsMouseOver || compactButton.IsMouseOver
                 ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize);
         }
@@ -1081,7 +1539,7 @@ namespace NghiLe
             if (resizeEdge == WidgetEdge.None) return;
             resizeEdge = WidgetEdge.None;
             if (IsMouseCaptured) ReleaseMouseCapture();
-            Cursor = IsMouseOver ? WidgetSize.ResizeCursor(ResizeEdgeAt(Mouse.GetPosition(this))) ?? Cursors.SizeAll : null;
+            Cursor = IsMouseOver ? WidgetSize.ResizeCursor(ResizeEdgeAt(Mouse.GetPosition(this))) : null;
         }
 
         private void UpdateHeaderControls()
@@ -1139,109 +1597,4 @@ namespace NghiLe
         }
     }
 
-    internal sealed partial class Widget
-    {
-        private CountdownTimer countdownTimer;
-        private TimerWidgetWindow timerWindow;
-        private ResourceDictionary timerPalette;
-
-        private void ApplyTimerPalette()
-        {
-            if (timerPalette == null) return;
-            var palette = currentPalette;
-            timerPalette["TimerFaceBackground"] = HolidayGlassPaint(palette, true, 1);
-            timerPalette["PanelField"] = ColorBrush(palette.To);
-            timerPalette["PanelSelected"] = ColorBrush(palette.Middle);
-            timerPalette["PanelInk"] = ColorBrush(palette.Ink);
-            timerPalette["PanelGold"] = ColorBrush(palette.Accent);
-            timerPalette["PanelOnGold"] = timerPalette["PanelField"];
-            timerPalette["PanelLine"] = new SolidColorBrush(Tint(palette.Accent, WidgetSize.OuterFrameOpacity));
-            timerPalette["TimerFrameInlay"] = new SolidColorBrush(Tint(palette.Accent, WidgetSize.InnerFrameOpacity));
-        }
-
-        private void EnsureCountdownTimer()
-        {
-            if (countdownTimer != null) return;
-            countdownTimer = new CountdownTimer(session: config.TimerSession);
-            countdownTimer.SessionChanged += ScheduleSave;
-            countdownTimer.Finished += () => SystemSounds.Exclamation.Play();
-            timerPalette = new ResourceDictionary();
-            ApplyTimerPalette();
-        }
-
-        private FrameworkElement BuildTimerPage()
-        {
-            EnsureCountdownTimer();
-            return PanelPage.Scroll(new TimerSettingsPage(countdownTimer, settingsWindow, timerPalette, ShowTimerWidget));
-        }
-
-        private void OpenTimerSettings()
-        {
-            if (!IsVisible) ShowWidget();
-            OpenSettings(false, true);
-        }
-
-        private Size DefaultTimerCompactSize()
-        {
-            return config.Horizontal ? new Size(Width, Height) : TimerCompactStrip.DesignSize;
-        }
-
-        private TimerWidgetWindow EnsureTimerWindow()
-        {
-            if (timerWindow != null) return timerWindow;
-            var window = new TimerWidgetWindow(countdownTimer, EnsureSettingsTheme(), timerPalette, OpenTimerSettings);
-            window.UpdateDefaultCompactSize(DefaultTimerCompactSize());
-            window.RestorePlacement(config.TimerSession);
-            window.LocationChanged += (s, e) => ScheduleTimerPlacementSave();
-            window.SizeChanged += (s, e) => ScheduleTimerPlacementSave();
-            window.IsVisibleChanged += (s, e) => ScheduleTimerPlacementSave();
-            window.Closed += (s, e) =>
-            {
-                if (!quitting)
-                {
-                    CollectTimerSession();
-                    config.TimerSession.Visible = false;
-                    ScheduleSave();
-                }
-                timerWindow = null;
-            };
-            timerWindow = window;
-            return window;
-        }
-
-        private void ScheduleTimerPlacementSave()
-        {
-            if (!quitting) ScheduleSave();
-        }
-
-        private void ShowTimerWidget(bool compactMode)
-        {
-            var window = EnsureTimerWindow();
-            window.ShowActivated = true;
-            if (!window.IsVisible) window.Show();
-            window.SetCompactMode(compactMode);
-            window.KeepInWorkArea();
-            window.Activate();
-        }
-
-        private void RestoreTimerSession()
-        {
-            if (quitting || config.TimerSession == null) return;
-            EnsureCountdownTimer();
-            if (!config.TimerSession.Visible) return;
-            var window = EnsureTimerWindow();
-            window.ShowActivated = false;
-            if (!window.IsVisible) window.Show();
-            window.KeepInWorkArea();
-        }
-
-        private void CollectTimerSession()
-        {
-            if (countdownTimer == null) return;
-            var session = config.TimerSession == null ? new TimerSession() : config.TimerSession.Copy();
-            countdownTimer.SaveTo(session);
-            if (timerWindow != null) timerWindow.SavePlacement(session);
-            config.TimerSession = session;
-        }
-    }
 }

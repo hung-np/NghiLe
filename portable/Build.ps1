@@ -19,11 +19,11 @@ $artwork = Join-Path $root 'data/peach.json'
 $birthday = Join-Path $root 'data/birthday.png'
 $hacLongWalk = Join-Path $root 'data/hac-long-walk.png'
 $theme = Join-Path $PSScriptRoot 'PanelTheme.xaml'
-$sources = 'NghiLe.cs', 'CountdownUnits.cs', 'HolidayCountdown.cs', 'HolidayScene.cs', 'HolidayArtwork.cs', 'PeachScene.cs', 'HolidayDiorama.cs', 'HolidayDioramaMotion.cs', 'TetDiorama.cs', 'HolidayDioramaModels.cs',
+$sources = 'NghiLe.cs', 'WidgetFaceV2.cs', 'WidgetPolishV2.cs', 'CountdownUnits.cs', 'HolidayCountdown.cs', 'HolidayScene.cs', 'HolidayArtwork.cs', 'PeachScene.cs', 'HolidayDiorama.cs', 'HolidayDioramaMotion.cs', 'HolidayMotion.cs', 'TetDiorama.cs', 'HolidayDioramaModels.cs', 'LacquerDioramas.cs',
     'PersonalDate.cs', 'PersonalDateArtwork.cs', 'PersonalDatesPage.cs', 'PanelPage.cs', 'SettingsWindow.cs',
     'OccasionReminders.cs', 'PinnedOccasions.cs', 'UpcomingPage.cs', 'MonthCalendarView.cs', 'VietnameseCalendar.cs',
     'PetArtwork.cs', 'TaskbarPet.cs',
-    'Music.cs', 'MusicChecks.cs', 'CountdownTimer.cs', 'StartupShortcut.cs', 'WidgetPower.cs', 'SettingsBackup.cs', 'CompanionWidgets.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    'Music.cs', 'MusicChecks.cs', 'CountdownTimer.cs', 'TimerWorkspace.cs', 'TimerIntegration.cs', 'TimerPlanning.cs', 'TimerAutomation.cs', 'TimerAdvancedWindow.cs', 'TimerAdvancedPages.cs', 'StopwatchPage.cs', 'StartupShortcut.cs', 'WidgetPower.cs', 'SettingsBackup.cs', 'CompanionWidgets.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $lunarMonths = Join-Path $root 'data/lunar-months.csv'
 $resources = "/resource:$lunarMonths,NghiLe.LunarMonths", "/resource:$data,NghiLe.Calendar", "/resource:$hungKings,NghiLe.HungKings", "/resource:$midAutumn,NghiLe.MidAutumn",
     "/resource:$artwork,NghiLe.Peach", "/resource:$birthday,NghiLe.Birthday", "/resource:$hacLongWalk,NghiLe.HacLongWalk",
@@ -40,7 +40,7 @@ try {
     & $baker $staging
     if ($LASTEXITCODE -ne 0) { throw 'Diorama baking failed.' }
     $dioramas = @(Get-ChildItem -LiteralPath $staging -File -Filter '*.diorama')
-    if ($dioramas.Count -ne 10) { throw 'Diorama archives are incomplete.' }
+    if ($dioramas.Count -ne 20) { throw 'Diorama archives are incomplete.' }
     $dioramaResources = $dioramas | ForEach-Object { "/resource:$($_.FullName),NghiLe.Diorama.$($_.BaseName)" }
     & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /codepage:65001 @libs @resources @dioramaResources `
         "/win32icon:$icon" "/win32manifest:$manifest" "/out:$output" @sources

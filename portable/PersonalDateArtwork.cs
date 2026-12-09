@@ -30,12 +30,26 @@ namespace NghiLe
             if (width <= 0) return;
             double x = wideWidget ? 7 : (ActualWidth - width) / 2;
             double y = preview ? (ActualHeight - width / 2.08) / 2 : celebrating && !wideWidget ? 16 : 6;
-            var art = new Rect(x, y, width, width / 2.08);
+            const double aspect = 2.08;
+            var art = editorialArtwork.IsEmpty ? new Rect(x, y, width, width / aspect) :
+                FillArtwork(editorialArtwork, aspect);
+            width = art.Width;
+            x = art.X;
+            y = art.Y;
+            var occasion = birthday ? HolidayTheme.Birthday : HolidayTheme.PersonalDay;
+            bool animateVersion2 = moving && motionV2;
+            if (motionV2 && editorialArtwork.IsEmpty)
+                HolidayMotion.DrawBehind(drawing, occasion, false, art, phase, animateVersion2);
+            if (animateVersion2)
+            {
+                drawing.PushClip(new RectangleGeometry(art));
+                drawing.PushTransform(HolidayMotion.ArtworkPose(art, phase, !editorialArtwork.IsEmpty));
+            }
 
             if (birthday)
             {
                 var flame = new Point(art.X + art.Width * .498, art.Y + art.Height * .33);
-                double pulse = moving
+                double pulse = moving && !motionV2
                     ? .58 + .19 * Math.Sin(phase * 26 * Math.PI) + .12 * Math.Sin(phase * 42 * Math.PI)
                     : .54;
                 drawing.PushOpacity(pulse);
@@ -52,7 +66,7 @@ namespace NghiLe
             }
             else
             {
-                double reveal = Math.Min(1, EntranceSeconds / .78);
+                double reveal = animateVersion2 ? 1 : Math.Min(1, EntranceSeconds / .78);
                 double edge = art.Width * (.12 + .88 * reveal);
                 drawing.PushClip(new RectangleGeometry(new Rect(art.X + (art.Width - edge) / 2, art.Y, edge, art.Height)));
                 drawing.PushTransform(new TranslateTransform(x, y));
@@ -64,7 +78,13 @@ namespace NghiLe
             }
 
             double partyTime = EntranceSeconds;
-            if (birthday && moving && partyTime < 1.75)
+            if (animateVersion2)
+            {
+                drawing.Pop();
+                drawing.Pop();
+                HolidayMotion.DrawForeground(drawing, occasion, false, art, phase, wideWidget || compact);
+            }
+            else if (birthday && moving && partyTime < 1.75)
                 DrawPartyConfetti(drawing, art, partyTime, wideWidget || compact);
         }
 

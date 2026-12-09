@@ -16,6 +16,9 @@ namespace NghiLe
         {
             internal readonly Model3DGroup Model = new Model3DGroup();
             private readonly List<Action<double>> motion = new List<Action<double>>();
+            internal readonly bool Version2;
+
+            internal Rig(bool version2) { Version2 = version2; }
 
             internal void Animate(Action<double> pose) { motion.Add(pose); }
 
@@ -25,42 +28,87 @@ namespace NghiLe
             }
         }
 
-        private const int FramesPerCycle = 96;
         private const int Stride = SceneWidth * 4;
         private const int PixelBytes = Stride * SceneHeight;
-        private const int ArchiveEntries = FramesPerCycle + 1;
         private const string ArchivePrefix = "NghiLe.Diorama.";
 
-        // Only the visible scene owns animation data and a mutable WPF image.
+        private static int FramesPerCycle(bool version2)
+        {
+            return HolidayScene.CycleSeconds *
+                (version2 ? HolidayScene.Version2FramesPerSecond : HolidayScene.FramesPerSecond);
+        }
+
+        // The archive index is shared. Each playback reads only the compressed frame it is about to draw.
+        private sealed class FrameArchive
+        {
+            internal readonly string Name;
+            internal readonly int FrameCount;
+            internal readonly int BufferSize;
+            private readonly long[] offsets;
+
+            internal FrameArchive(string name, long[] offsets, int bufferSize)
+            {
+                Name = name;
+                FrameCount = offsets.Length - 2; // The first entry is the still image.
+                BufferSize = bufferSize;
+                this.offsets = offsets;
+            }
+
+            internal Stream Open() { return typeof(HolidayDiorama).Assembly.GetManifestResourceStream(Name); }
+
+            internal bool ReadFrame(Stream asset, int index, byte[] destination, byte[] pixels)
+            {
+                asset.Position = offsets[index];
+                int length = (int)(offsets[index + 1] - offsets[index]);
+                int read = 0;
+                while (read < length)
+                {
+                    int count = asset.Read(destination, read, length - read);
+                    if (count == 0) return false;
+                    read += count;
+                }
+                return DecodeFrame(destination, length, pixels);
+            }
+        }
+
         internal sealed class Playback
         {
             private static readonly Int32Rect Bounds = new Int32Rect(0, 0, SceneWidth, SceneHeight);
             private Diorama current;
-            private byte[][] frames;
+            private bool currentVersion2;
+            private FrameArchive archive;
+            private Stream asset;
+            private byte[] compressedFrame;
             private byte[] pixels;
             private WriteableBitmap display;
             private int displayed = -1;
 
-            internal BitmapSource Frame(HolidayTheme theme, bool apricot, double phase)
+            internal BitmapSource Frame(HolidayTheme theme, bool apricot, double phase, bool version2)
             {
                 var next = SceneFor(theme, apricot);
-                if (current != next)
+                if (current != next || currentVersion2 != version2)
                 {
                     Reset();
                     current = next;
-                    frames = next.GetAnimationFrames();
-                    if (frames != null)
+                    currentVersion2 = version2;
+                    archive = next.GetArchive(version2);
+                    if (archive != null)
                     {
-                        pixels = new byte[PixelBytes];
-                        display = new WriteableBitmap(SceneWidth, SceneHeight, 96, 96, PixelFormats.Pbgra32, null);
+                        asset = archive.Open();
+                        if (asset != null)
+                        {
+                            compressedFrame = new byte[archive.BufferSize];
+                            pixels = new byte[PixelBytes];
+                            display = new WriteableBitmap(SceneWidth, SceneHeight, 96, 96, PixelFormats.Pbgra32, null);
+                        }
                     }
                 }
 
-                if (frames == null) return null;
-                int frame = Math.Min(FramesPerCycle - 1, (int)(phase * FramesPerCycle));
+                if (asset == null) return null;
+                int frame = Math.Max(0, Math.Min(archive.FrameCount - 1, (int)(phase * archive.FrameCount)));
                 if (displayed == frame) return display;
 
-                if (!DecodeFrame(frames[frame], pixels))
+                if (!archive.ReadFrame(asset, frame + 1, compressedFrame, pixels))
                 {
                     Reset();
                     current = next;
@@ -74,59 +122,61 @@ namespace NghiLe
 
             internal void Reset()
             {
+                if (asset != null) asset.Dispose();
                 current = null;
-                frames = null;
+                archive = null;
+                asset = null;
+                compressedFrame = null;
                 pixels = null;
                 display = null;
                 displayed = -1;
             }
         }
 
-        private static BitmapSource LoadStill(Diorama scene)
+        private static BitmapSource LoadStill(Diorama scene, bool version2)
         {
-            var frames = ReadFrames(scene, false);
-            if (frames == null) return null;
+            var archive = scene.GetArchive(version2);
+            if (archive == null) return null;
 
             var pixels = new byte[PixelBytes];
-            if (!DecodeFrame(frames[0], pixels)) return null;
+            using (var asset = archive.Open())
+            {
+                if (asset == null || !archive.ReadFrame(asset, 0, new byte[archive.BufferSize], pixels)) return null;
+            }
             var image = BitmapSource.Create(SceneWidth, SceneHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, Stride);
             image.Freeze();
             return image;
         }
 
-        private static byte[][] ReadFrames(Diorama scene, bool animated)
+        private static FrameArchive ReadArchive(Diorama scene, bool version2)
         {
-            using (var asset = typeof(HolidayDiorama).Assembly.GetManifestResourceStream(ArchivePrefix + scene.AssetName))
+            string name = ArchivePrefix + scene.AssetName + (version2 ? Version2Suffix : "");
+            int entries = FramesPerCycle(version2) + 1;
+            using (var asset = typeof(HolidayDiorama).Assembly.GetManifestResourceStream(name))
             {
-                if (asset == null || asset.Length < ArchiveEntries * sizeof(int)) return null;
+                if (asset == null || asset.Length < entries * sizeof(int)) return null;
                 using (var reader = new BinaryReader(asset))
                 {
-                    var lengths = new int[ArchiveEntries];
-                    long bytes = 0;
-                    for (int index = 0; index < lengths.Length; index++)
+                    var offsets = new long[entries + 1];
+                    offsets[0] = entries * sizeof(int);
+                    int bufferSize = 0;
+                    for (int index = 0; index < entries; index++)
                     {
                         int length = reader.ReadInt32();
                         if (length <= 0 || length > PixelBytes * 2) return null;
-                        lengths[index] = length;
-                        bytes += length;
+                        offsets[index + 1] = offsets[index] + length;
+                        bufferSize = Math.Max(bufferSize, length);
                     }
-                    if (asset.Length - asset.Position != bytes) return null;
-                    if (!animated) return new[] { reader.ReadBytes(lengths[0]) };
-
-                    asset.Position += lengths[0];
-                    var frames = new byte[FramesPerCycle][];
-                    for (int frame = 0; frame < frames.Length; frame++)
-                        frames[frame] = reader.ReadBytes(lengths[frame + 1]);
-                    return frames;
+                    return offsets[entries] == asset.Length ? new FrameArchive(name, offsets, bufferSize) : null;
                 }
             }
         }
 
-        private static bool DecodeFrame(byte[] compressed, byte[] pixels)
+        private static bool DecodeFrame(byte[] compressed, int length, byte[] pixels)
         {
             try
             {
-                using (var source = new MemoryStream(compressed, false))
+                using (var source = new MemoryStream(compressed, 0, length, false))
                 using (var stream = new DeflateStream(source, CompressionMode.Decompress))
                 {
                     int offset = 0;
@@ -144,20 +194,25 @@ namespace NghiLe
 
         internal static void BakeArchives(string folder)
         {
-            foreach (var scene in Scenes.Values) BakeArchive(folder, scene);
-            BakeArchive(folder, Apricot);
+            foreach (var version2 in new[] { false, true })
+            {
+                foreach (var scene in Scenes.Values) BakeArchive(folder, scene, version2);
+                BakeArchive(folder, Apricot, version2);
+            }
         }
 
-        private static void BakeArchive(string folder, Diorama scene)
+        private static void BakeArchive(string folder, Diorama scene, bool version2)
         {
             var pixels = new byte[PixelBytes];
-            var frames = new byte[ArchiveEntries][];
-            frames[0] = BakeFrame(new Shot(scene, false), 0, pixels, scene.AssetName);
-            var shot = new Shot(scene, true);
-            for (int frame = 0; frame < FramesPerCycle; frame++)
-                frames[frame + 1] = BakeFrame(shot, frame / (double)FramesPerCycle, pixels, scene.AssetName);
+            int frameCount = FramesPerCycle(version2);
+            var frames = new byte[frameCount + 1][];
+            frames[0] = BakeFrame(new Shot(scene, false, version2), 0, pixels, scene.AssetName);
+            var shot = new Shot(scene, true, version2);
+            for (int frame = 0; frame < frameCount; frame++)
+                frames[frame + 1] = BakeFrame(shot, frame / (double)frameCount, pixels, scene.AssetName);
 
-            using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, scene.AssetName + ".diorama"))))
+            string fileName = scene.AssetName + (version2 ? Version2Suffix : "") + ".diorama";
+            using (var writer = new BinaryWriter(File.Create(Path.Combine(folder, fileName))))
             {
                 foreach (var frame in frames) writer.Write(frame.Length);
                 foreach (var frame in frames) writer.Write(frame);
@@ -177,7 +232,7 @@ namespace NghiLe
 
         private sealed class Shot
         {
-            private readonly Rig rig = new Rig();
+            private readonly Rig rig;
             private readonly Viewport3D viewport;
             private readonly OrthographicCamera camera;
             private readonly DirectionalLight key;
@@ -186,9 +241,10 @@ namespace NghiLe
                 SceneWidth, SceneHeight, 96, 96, PixelFormats.Pbgra32);
             private bool checkedArtwork;
 
-            internal Shot(Diorama source, bool moving)
+            internal Shot(Diorama source, bool moving, bool version2)
             {
                 this.moving = moving;
+                rig = new Rig(version2);
 
                 var scene = rig.Model;
                 scene.Children.Add(new AmbientLight(Color.FromRgb(112, 101, 111)));
@@ -196,14 +252,15 @@ namespace NghiLe
                 scene.Children.Add(key);
                 scene.Children.Add(new DirectionalLight(Color.FromRgb(99, 93, 118), new Vector3D(-.7, -.52, .54)));
                 BuildTray(scene, source.BaseColor, source.Surface);
-                source.Model(rig);
+                var model = version2 && source.LacquerModel != null ? source.LacquerModel : source.Model;
+                model(rig);
 
                 camera = new OrthographicCamera
                 {
                     UpDirection = new Vector3D(0, 1, 0),
                     Width = 5.35
                 };
-                AimCamera(2.4);
+                AimCamera(2.4, 3.35);
                 viewport = new Viewport3D { Camera = camera, IsHitTestVisible = false };
                 viewport.Children.Add(new ModelVisual3D { Content = scene });
                 var size = new Size(SceneWidth, SceneHeight);
@@ -211,9 +268,9 @@ namespace NghiLe
                 viewport.Arrange(new Rect(size));
             }
 
-            private void AimCamera(double x)
+            private void AimCamera(double x, double y)
             {
-                var eye = new Point3D(x, 3.35, 10);
+                var eye = new Point3D(x, y, 10);
                 camera.Position = eye;
                 camera.LookDirection = new Point3D(.02, 1.06, 0) - eye;
             }
@@ -231,9 +288,20 @@ namespace NghiLe
             {
                 if (moving)
                 {
-                    double sway = Math.Sin(phase * 2 * Math.PI);
-                    AimCamera(2.4 + .68 * sway);
-                    key.Direction = new Vector3D(.56 + .16 * sway, -1, -.52);
+                    if (rig.Version2)
+                    {
+                        double angle = phase * 2 * Math.PI;
+                        double dolly = HolidayMotion.Wave(phase);
+                        AimCamera(2.40 + .39 * Math.Sin(angle), 3.35 + .28 * dolly);
+                        key.Direction = new Vector3D(.56 - .34 * Math.Sin(angle), -1, -.52 - .24 * dolly);
+                        key.Color = Color.FromRgb(242, (byte)(219 + 16 * dolly), (byte)(189 + 25 * dolly));
+                    }
+                    else
+                    {
+                        double sway = Math.Sin(phase * 2 * Math.PI);
+                        AimCamera(2.4 + .68 * sway, 3.35);
+                        key.Direction = new Vector3D(.56 + .16 * sway, -1, -.52);
+                    }
                     rig.Pose(phase);
                 }
 

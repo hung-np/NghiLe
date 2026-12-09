@@ -118,13 +118,15 @@ function App() {
   }
 
   return (
-    <main className={`widget ${motion ? 'animate' : ''} ${compact ? 'compact' : ''} ${panel ? 'panel-open' : ''}`}
+    <main className={`widget ${settings.motionV2 ? 'layout-v2' : ''} ${motion ? (settings.motionV2 ? 'animate animate-v2' : 'animate') : ''} ${compact ? 'compact' : ''} ${panel ? 'panel-open' : ''}`}
       style={{ '--glass': settings.glass / 100, '--scale': scale } as CSSProperties}>
       {panel === 'music' ? <Music player={music} back={() => setPanel('settings')} /> : panel ? (
         <section className="panel-page settings" aria-labelledby="settings-title">
-          <header className="panel-header">
+          <header className="panel-header settings-header">
             <button className="panel-back" type="button" aria-label="Về đồng hồ" title="Về đồng hồ" onClick={() => setPanel(false)}>‹</button>
             <h1 id="settings-title">Cài đặt</h1>
+            <label className="switch header-version">Phiên bản 2<input type="checkbox" aria-label="Dùng bố cục Phiên bản 2 cho widget" checked={settings.motionV2}
+              onChange={event => changeSettings({ ...settings, motionV2: event.target.checked })} /></label>
           </header>
           <div className="settings-body">
             <h2 className="panel-section">Đếm ngược</h2>
@@ -154,7 +156,7 @@ function App() {
         </section>
       ) : (
         <>
-          <Weather motion={motion} />
+          <Weather motion={motion} version2={settings.motionV2} />
           <CountdownFace automatic={settings.automatic} year={settings.year} compact={compact} visible={visible} />
           <div className="drag" data-tauri-drag-region aria-hidden="true" />
           <div className="controls">

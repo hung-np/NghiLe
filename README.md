@@ -1,6 +1,6 @@
 # Nghỉ Lễ · Đếm ngược ngày lễ
 
-Nghỉ Lễ là widget nổi cho Windows. Bản portable v2 có giao diện riêng cho chín dịp ở cả hai bố cục đồng hồ, **Dọc** (200 × 250 px) và **Ngang** (360 × 84 px). Đồng hồ và hiệu ứng chạy offline. Hiệu ứng trên đồng hồ chạy tối đa 12 khung hình mỗi giây và dừng khi đồng hồ được ẩn.
+Nghỉ Lễ là widget nổi cho Windows. Bản portable v2 có giao diện riêng cho chín dịp ở cả hai bố cục đồng hồ, **Dọc** (200 × 250 px) và **Ngang** (360 × 84 px). Đồng hồ và hiệu ứng chạy offline. Hiệu ứng trên đồng hồ chạy tối đa 12 khung hình mỗi giây ở giao diện gốc và 24 ở Phiên bản 2. Hiệu ứng dừng khi đồng hồ được ẩn.
 
 ## Tạo `NghiLe.exe` từ mã nguồn trên Windows
 
@@ -31,13 +31,15 @@ Bản portable WPF cần Windows PowerShell và trình biên dịch `csc.exe` c�
 
 1. Bấm đúp `NghiLe.exe` trong thư mục này. Bản portable dùng WPF và .NET Framework có sẵn trên máy kiểm tra. Bạn có thể chạy từ Downloads.
 2. Kéo mặt đồng hồ để di chuyển. Kéo trực tiếp một cạnh hoặc góc widget để đổi kích thước theo tỉ lệ của bố cục hiện tại. Con trỏ đổi hướng theo cạnh đang chọn. Ở bố cục dọc từ **160 × 200 px** trở xuống, widget ẩn dòng ngày và múi giờ rồi tăng cỡ tên năm và số ngày. Bạn cũng có thể dùng phím mũi tên trên thanh **Kích thước widget** trong **Tùy chọn → Hiển thị**. **F2** mở cài đặt và **Esc** quay về đồng hồ.
-3. **Cài đặt** mở trong cửa sổ riêng có thể kéo giãn. Các tab **Ngày lễ**, **Sắp tới**, **Thêm ngày**, **Tùy chọn**, **Thú cưng**, **Nhạc** và **Hẹn giờ** nằm ở đầu cửa sổ. Tab **Ngày lễ** liệt kê bảy ngày nghỉ lễ và hai ngày kỷ niệm, với ô chọn bên trái và ngày tháng bên phải. Khi dùng lần đầu, **Tết Nguyên đán** được tích sẵn. Bộ đếm mặc định chọn dịp gần nhất trong các dịp bạn theo dõi. Trong **Tùy chọn → Hiển thị**, có thể đổi bố cục **Dọc** hoặc **Ngang**, **Luôn nổi**, **Mô hình 3D**, **Chuyển động** và **Độ đậm kính**. Mô hình 3D bật mặc định cho chín dịp có sẵn. Tắt công tắc để dùng hình minh họa 2D. Lựa chọn này lưu tự động. Bấm **Xong** để quay về đồng hồ.
+3. **Cài đặt** mở trong cửa sổ riêng có thể kéo giãn. Các tab **Ngày lễ**, **Sắp tới**, **Thêm ngày**, **Tùy chọn**, **Nhạc** và **Hẹn giờ** nằm bên trái khi đủ chỗ và chuyển lên đầu khi cửa sổ nhỏ. Trong tab **Ngày lễ**, tờ lịch phía trên cho biết dịp đang đếm ngược, ngày dương lịch và số ngày còn lại. Bên dưới là bảy ngày nghỉ lễ và hai ngày kỷ niệm. Mỗi thẻ có tranh minh họa, tên dịp và ngày âm hoặc dương lịch. Bấm vào thẻ để theo dõi hoặc bỏ theo dõi. Các thẻ xếp thành một cột khi thu hẹp cửa sổ. Khi dùng lần đầu, **Tết Nguyên đán** được tích sẵn. Bộ đếm mặc định chọn dịp gần nhất trong các dịp bạn theo dõi. Trong **Tùy chọn → Hiển thị**, có thể đổi bố cục **Dọc** hoặc **Ngang**, **Luôn nổi**, **Mô hình 3D**, **Chuyển động** và **Độ đậm kính**. Mô hình 3D bật mặc định cho chín dịp có sẵn. Tắt công tắc để dùng hình minh họa 2D. Lựa chọn này lưu tự động. Bấm **Xong** để quay về đồng hồ.
 4. Nút × ẩn cửa sổ. Bấm biểu tượng hoa ở khay hệ thống, xem thêm trong dấu mũi tên ^ nếu cần, hoặc mở lại `NghiLe.exe` để hiện widget. Bấm phải vào biểu tượng và chọn **Thoát Nghỉ Lễ** để dừng ứng dụng.
 5. Để Nghỉ Lễ tự mở lúc đăng nhập, bật **Mở cùng Windows** trong **Tùy chọn → Khởi động**. Công tắc mặc định tắt trên máy mới và chỉ áp dụng cho tài khoản Windows đang dùng. Khi nâng cấp từ Hẹn Tết hoặc Nhịp Ngày, thoát phiên bản cũ rồi mở `NghiLe.exe` từ cùng thư mục. Mục khởi động do bản cũ tạo trong thư mục đó sẽ trỏ sang tệp mới. Nếu chuyển ứng dụng sang thư mục khác, mở tệp ở vị trí mới rồi bật công tắc lại.
 
 Ứng dụng tiếp tục dùng `%LOCALAPPDATA%\HenTet\settings.json` sau khi đổi tên. Tệp này lưu đơn vị hiển thị bộ đếm, vị trí, kích thước, bố cục, các dịp đã chọn, chế độ luôn nổi, hiệu ứng và độ đậm kính. Nếu tệp chưa có, ứng dụng vẫn đọc tùy chọn từ `%LOCALAPPDATA%\Nocturne\settings.json` để giữ vị trí và kích thước của bản cũ hơn.
 
-Dùng công tắc **Đào / Mai** trên dòng **Tết Nguyên đán** trong tab **Ngày lễ** để đổi giữa **Cành đào và bánh chưng** và **Cành mai và bánh tét**. Cả hai cảnh 3D đặt tờ lịch Tết trên khay sơn mài. Lựa chọn được lưu và áp dụng cho cả màn đếm ngược lẫn lời chúc năm mới. Khi bật **Chuyển động**, cành hoa đung đưa và cánh hoa rơi nhẹ. Các cảnh 3D khác có chuyển động riêng, như cờ bay, bánh răng quay và đèn lồng đung đưa.
+Dùng công tắc **Đào / Mai** trên thẻ **Tết Nguyên đán** trong tab **Ngày lễ** để đổi giữa **Cành đào và bánh chưng** và **Cành mai và bánh tét**. Ở giao diện gốc, cả hai cảnh 3D đặt tờ lịch Tết trên khay sơn mài. Phiên bản 2 có tiểu cảnh 3D riêng cho cả chín dịp. Cảnh Tết Âm lịch dùng cổng xuân và đôi đèn lồng, Giỗ Tổ có chim Lạc chạm nổi, Trung thu có đèn ông sao bên vầng trăng khảm trai và Giáng sinh có quả châu pha lê dưới nhánh thông. Tết Dương lịch có pháo hoa trên phố ven sông. Dinh Độc Lập có sân vườn và hồ nước, Quốc tế Lao động có bánh răng bọc viền đồng và mũ bảo hộ, Quốc khánh có cờ và bậc thềm Quảng trường Ba Đình, còn Nhà hát Lớn có đèn hắt và cửa vòm sáng. Lựa chọn được lưu và áp dụng cho cả màn đếm ngược lẫn lời chúc năm mới. Khi bật **Chuyển động**, cành hoa đung đưa và cánh hoa rơi nhẹ. Các cảnh 3D khác có chuyển động riêng, như cờ bay, bánh răng quay và đèn lồng đung đưa.
+
+Bật **Phiên bản 2** ở đầu cửa sổ **Cài đặt**, cạnh nút đóng, để đổi bố cục của widget chính và các widget bổ sung. Widget dọc đặt tên dịp lên đầu, tranh ở giữa và số đếm bên dưới. Widget ngang đưa tranh sang mép phải, với số đếm chính bên trái và giờ, phút, giây ở giữa. Lựa chọn áp dụng cho cả chế độ 2D lẫn 3D, mặc định tắt và được lưu khi mở lại ứng dụng. Khung tranh V2 lên ánh vàng khi còn 7 ngày, sáng hơn trong 24 giờ cuối và thêm ánh lấp lánh trong ngày lễ theo giờ Việt Nam. Công tắc **Chuyển động** điều khiển chuyển động của các hiệu ứng.
 
 ## Ngày cá nhân
 
@@ -81,6 +83,8 @@ Trên mỗi dòng, chọn **Trước 7 ngày**, **Trước 1 ngày**, **Đúng n
 
 ## Chế độ thú cưng
 
+Tab **Thú cưng** hiện được ẩn khỏi Cài đặt. Hướng dẫn dưới đây dành cho phiên bản có tab này.
+
 Mở **Cài đặt → Thú cưng** và bật chế độ. Bạn có thể chọn **Mèo**, **Chó** hoặc **Hắc Long**, thời gian chờ **1, 5 hoặc 15 phút**, vị trí gần đầu hoặc cuối thanh tác vụ chính, và chế độ chuyển động. Thanh **Kích thước thú cưng** chỉnh từ **50% đến 200%** và cập nhật hình xem trước. Với chế độ **Thỉnh thoảng**, chó xen kẽ đi bộ với vẫy đuôi, đánh hơi, vươn vai, nhảy và nằm ngủ. Chọn **Đi qua lại** để Hắc Long đi liên tục bằng bộ 15 khung đi bộ. Chọn **Ở yên** để thú cưng đậu tại một chỗ. Rồng đi từ đầu đến cuối thanh tác vụ rồi quay mặt để đi về.
 
 Chọn **Hiện cả hai** trong Cài đặt hoặc ở khay hệ thống để giữ đồng hồ cùng thú cưng trên màn hình. **Hiện thú cưng ngay** chuyển sang chỉ hiện thú cưng. Khi chỉ hiện đồng hồ, thời gian chờ được tính từ lần cuối bạn thao tác với đồng hồ hoặc từ lúc đóng Cài đặt.
@@ -91,11 +95,33 @@ Nhắc ngày vẫn chạy. Bấm biểu tượng Nghỉ Lễ ở khay hệ thố
 
 ## Hẹn giờ
 
-Mở **Cài đặt → Hẹn giờ**, nhập giờ, phút, giây hoặc chọn mốc **5 phút**, **30 phút**, **1 giờ**. Bấm **Bắt đầu** để đếm ngược. Bạn có thể sửa giờ, phút, giây bất kỳ lúc nào rồi bấm **Áp dụng** hoặc Enter. Đồng hồ tiếp tục chạy hoặc giữ tạm dừng theo trạng thái lúc áp dụng. **Mở widget nổi** hiện đồng hồ riêng luôn nổi. Mặt đồng hồ trong tab và cửa sổ nổi tự đổi màu theo dịp đang hiển thị trên widget Nghỉ Lễ chính. Kéo trên mặt đồng hồ để di chuyển, hoặc kéo cạnh hay góc để đổi kích thước. Khi widget nhận tiêu điểm, dùng Ctrl + dấu cộng hoặc dấu trừ để đổi kích thước bằng bàn phím. Rê chuột lên widget để hiện các nút mở Cài đặt, thu gọn và ẩn widget. Hai màn dùng chung bộ đếm. Bạn có thể đóng Cài đặt hoặc ẩn đồng hồ mà thời gian vẫn chạy khi ứng dụng còn mở. **Đặt lại** đưa đồng hồ về thời lượng đã chọn. Khi về 0, ứng dụng phát âm báo Windows và bắt đầu hiện thời gian quá giờ như **+00:02:18**. **Đặt lại** hoặc **Bắt đầu** dùng lại thời lượng đã chọn.
+Mở **Cài đặt → Hẹn giờ** hoặc chọn **Hẹn giờ** từ khay hệ thống. Nhập giờ, phút, giây, hoặc chọn **5 phút**, **30 phút** hay **1 giờ**, rồi bấm **Bắt đầu**. Khi sửa thời lượng bằng **Áp dụng** hoặc Enter, bộ đếm dùng thời lượng mới và giữ trạng thái đang chạy hoặc tạm dừng.
 
-Bấm **Thu gọn** trong tab **Hẹn giờ** hoặc trên widget để hiện dải ngang có vạch tiến độ. Giữ chuột trên chữ, số hoặc phần trống của dải rồi kéo đến vị trí bạn muốn. Dải mặc định dùng kích thước của widget ngày lễ khi widget đó ở bố cục ngang. Kéo cạnh hoặc góc dải để chỉnh chiều rộng, chiều cao. Nghỉ Lễ lưu kích thước bạn đã chỉnh. Khi widget nhận tiêu điểm, Ctrl + phím mũi tên di chuyển widget và Ctrl + M chuyển giữa dải thu gọn và mặt đồng hồ đầy đủ. Rê chuột lên dải để thấy nút **Mở rộng widget**.
+- **Nhiều bộ hẹn giờ.** Bấm **+ Thêm bộ hẹn giờ**, nhập **Tên bộ đếm** rồi bấm **Lưu tên**. Danh sách hiển thị trạng thái và nút điều khiển của từng bộ. Chọn một bộ để sửa thời lượng, mở widget riêng hoặc xóa bộ đó.
+- **Mốc đã lưu.** Nhập thời lượng và **Tên mốc**, rồi bấm **Lưu mốc**. Chọn mốc đã lưu và bấm **Dùng** để áp dụng tên và thời lượng cho bộ đang chọn. Lưu lại cùng tên để cập nhật mốc. Các mốc có trong tệp sao lưu.
+- **Chu kỳ tập trung.** Bấm **Dùng chu kỳ tập trung** để dùng mặc định 25 phút tập trung, 5 phút nghỉ. Chỉnh thời lượng và bấm **Lưu chu kỳ**. Bật **Tự chuyển chặng** để tự bắt đầu chặng kế tiếp. Khi tắt tùy chọn này, nút chính sẽ bắt đầu chặng kế tiếp khi bạn bấm. **Đặt lại** đưa chu kỳ về đầu chặng tập trung.
 
-Nghỉ Lễ nhớ trạng thái bộ đếm, vị trí, kích thước và dạng thu gọn của widget trên máy này. Khi mở lại, bộ đếm đang chạy tiếp tục từ mốc kết thúc đã lưu. Nếu mốc đã qua, widget hiển thị thời gian quá giờ. Bộ đếm đang tạm dừng giữ đúng thời gian còn lại. Nếu bạn đã ẩn widget, mở lại từ tab **Hẹn giờ**.
+**Mở widget nổi** hoặc **Thu gọn** để xem từng bộ đếm trên màn hình. Dải thu gọn hiển thị tên, số đếm và vạch tiến độ. Nút chính dùng để bắt đầu, tạm dừng, tiếp tục hoặc bắt đầu lại. Bấm chuột phải để chọn **+1 phút** khi đang chạy hoặc tạm dừng, hoặc **Đặt lại**. Kéo phần trống để di chuyển và kéo cạnh hoặc góc để đổi kích thước. Có thể dùng Ctrl + phím mũi tên để di chuyển, Ctrl + dấu cộng hoặc trừ để đổi kích thước và Ctrl + M để chuyển dạng hiển thị.
+
+Khi một bộ hết giờ, Nghỉ Lễ phát âm báo và gửi thông báo Windows có tên bộ đó. Bấm thông báo để mở đúng bộ hẹn giờ. Bộ đếm thường hiện thời gian quá giờ với dấu cộng, ví dụ **+00:02:18**. Trạng thái và vị trí từng widget được lưu trên máy. Nếu một mốc kết thúc đã qua trong lúc ứng dụng thoát hoặc máy ngủ, Nghỉ Lễ gửi thông báo khi hoạt động trở lại. Nếu đã bật tự chuyển chặng, chặng kế tiếp bắt đầu tại thời điểm ứng dụng xử lý mốc hết giờ.
+
+### Đồng hồ bấm giờ
+
+Trong **Cài đặt → Hẹn giờ → Bấm giờ**, bấm **Bắt đầu** để đếm lên. Khi đồng hồ đang chạy, bấm **Ghi mốc** để lưu thời gian của vòng vừa kết thúc và tổng thời gian từ lúc bắt đầu. **Tạm dừng** giữ thời gian và các vòng đã ghi. **Tiếp tục** đếm tiếp từ vị trí đã dừng. **Đặt lại** xóa thời gian và các vòng của phiên hiện tại.
+
+Phiên bấm giờ được lưu trên máy. Đổi tab hoặc đóng cửa sổ Cài đặt vẫn giữ phiên. Khi mở lại Nghỉ Lễ, phiên đang chạy tính thêm thời gian đã trôi qua.
+
+### Hẹn giờ nâng cao
+
+Chọn một bộ hẹn giờ, rồi bấm **Nâng cao…**. Các tab trong cửa sổ này gồm:
+
+- **Chuỗi** cho phép thêm các chặng có tên và thời lượng riêng. Kéo thả hoặc dùng **Lên** và **Xuống** để sắp xếp. Với mỗi chặng, chọn tự chuyển hoặc chờ bấm nút chính. **Bỏ qua chặng** nằm ở tab Hẹn giờ, menu chuột phải của dải thu gọn và khay hệ thống.
+- **Lịch chạy** đặt một lần hoặc theo các ngày trong tuần. Có thể **Bỏ qua lần tới** và **Tạm dừng lịch**. Lịch dùng múi giờ của Windows. Nếu bỏ lỡ khi ứng dụng đã thoát, Nghỉ Lễ xử lý lần đến hạn gần nhất khi mở lại. Nếu bộ hẹn giờ đang bận, ứng dụng báo đã đến lịch và giữ phiên đang chạy.
+- **Cảnh báo** nhận nhiều mốc báo trước, ví dụ `5, 1`, và có âm báo riêng cho mỗi bộ. Bấm thông báo hết giờ hoặc mở danh sách cảnh báo để chọn **Đã xong** hay **Nhắc lại sau 5 phút**.
+- **Phím tắt** gán một tổ hợp **Ctrl + Alt + phím chức năng** để chạy một mốc đã lưu khi Nghỉ Lễ đang mở. Từ khay, chọn **Điều khiển hẹn giờ** để xem các bộ đang chạy theo thứ tự sắp hết giờ, mở bộ đếm, tạm dừng hoặc cộng thêm một phút.
+- **Nhật ký** ghi thời lượng dự kiến, thời gian thực tế và trạng thái các chặng tập trung. Bật **Ghi vào nhật ký tập trung** cho các chặng tùy chỉnh cần ghi. Có thể xem hôm nay, 7 ngày qua hoặc toàn bộ và xuất khoảng đang xem ra CSV. Thời gian tạm dừng được trừ khỏi thời gian thực tế.
+
+Trong **Thêm ngày**, nhập **Giờ sự kiện** theo giờ Việt Nam. Để trống để dùng 00:00. Bấm **Hẹn giờ** trên dòng sự kiện để chọn nhắc trước hoặc đếm đến giờ hẹn. Nếu sửa ngày hoặc giờ sự kiện, mốc liên kết cập nhật theo. Lịch nhắc theo ngày cá nhân tiếp tục áp dụng cho các lần lặp, còn chế độ đếm đến giờ sự kiện có thể lưu lịch lại để đếm đến kỳ kế tiếp.
 
 ## Phát nhạc
 

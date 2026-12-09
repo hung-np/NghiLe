@@ -36,16 +36,17 @@ test('Tự động đổi mốc, chế độ cố định giữ nguyên năm', (
 test('Cài đặt khôi phục chính xác và bỏ qua dữ liệu hỏng', () => {
   let data = '';
   const store = { getItem: () => data, setItem: (_, value) => { data = value; } };
-  const settings = { automatic: false, year: 2030, alwaysOnTop: false, motion: false, glass: 100 };
+  const settings = { automatic: false, year: 2030, alwaysOnTop: false, motion: false, motionV2: true, glass: 100 };
   assert.equal(writeSettings(store, settings), true);
   assert.deepEqual(readSettings(store, years, false), settings);
   data = '{"glass":88}';
   assert.equal(readSettings(store, years, false).glass, 100);
+  assert.equal(readSettings(store, years, false).motionV2, false);
   assert.equal(writeSettings(store, { ...settings, glass: 88 }), true);
   assert.equal(readSettings(store, years, false).glass, 88);
   data = '{invalid!';
   assert.deepEqual(readSettings(store, years, true),
-    { automatic: true, year: 2027, alwaysOnTop: true, motion: false, glass: 57 });
+    { automatic: true, year: 2027, alwaysOnTop: true, motion: false, motionV2: false, glass: 57 });
 });
 
 test('Kéo góc đổi cả hai chiều theo tỉ lệ 4:5, trong giới hạn', () => {

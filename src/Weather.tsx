@@ -8,6 +8,15 @@ const petals = [
   { x: 15, y: 103, drift: 8, fall: 144, speed: 17, delay: 5.2, opacity: .5 }
 ];
 
+const foil = [
+  { x: '13%', y: 97, dx: 27, dy: -44, delay: -1.8 },
+  { x: '24%', y: 74, dx: 45, dy: -50, delay: -5.9 },
+  { x: '48%', y: 91, dx: 36, dy: -59, delay: -3.6 },
+  { x: '61%', y: 65, dx: 22, dy: -35, delay: -7.1 },
+  { x: '76%', y: 81, dx: -9, dy: -56, delay: -4.7 },
+  { x: '89%', y: 56, dx: -26, dy: -31, delay: -.8 }
+];
+
 const petalShape = 'M10 10 C8.7 9.2 5.45 7.5 5.55 4.75 C5.6 2.4 7.55 1.05 10 1.2 C12.45 1.05 14.4 2.4 14.45 4.75 C14.55 7.5 11.3 9.2 10 10 Z';
 const budShape = 'M0 .5 Q-1.5 -.4 -1.1 -1.9 Q-.7 -3.1 .4 -2.6 Q1.6 -2.1 1 -1 Q.8 -.1 0 .5 Z';
 
@@ -29,13 +38,22 @@ function Blossom({ x, y, size, angle, shaded }: { x: number; y: number; size: nu
   );
 }
 
-export const Weather = memo(function Weather({ motion }: { motion: boolean }) {
+export const Weather = memo(function Weather({ motion, version2 }: { motion: boolean; version2: boolean }) {
   return (
-    <div className={motion ? 'weather motion' : 'weather'} aria-hidden="true">
-      {motion && rain.map((x, index) => (
+    <div className={version2 ? (motion ? 'weather foil-style foil-motion' : 'weather foil-style') :
+      motion ? 'weather motion' : 'weather'} aria-hidden="true">
+      {version2 && <div className="foil-halo" />}
+      {motion && version2 && <>
+        {foil.map(({ x, y, dx, dy, delay }, index) => (
+          <i className="foil-petal" key={x} style={{ left: x, top: y, '--foil-x': `${dx}px`,
+            '--foil-y': `${dy}px`, '--foil-delay': `${delay}s`, '--foil-size': index % 3 === 0 ? '9px' : '6px'
+          } as CSSProperties} />
+        ))}
+      </>}
+      {motion && !version2 && rain.map((x, index) => (
         <i className="drop" key={x} style={{ left: x, animationDuration: `${5.8 + index * .62}s`, animationDelay: `${index * .77}s` }} />
       ))}
-      {motion && petals.map(({ x, y, drift, fall, speed, delay, opacity }) => (
+      {motion && !version2 && petals.map(({ x, y, drift, fall, speed, delay, opacity }) => (
         <i className="petal" key={x} style={{ left: x, top: y, '--drift': `${drift}px`, '--fall': `${fall}px`,
           '--speed': `${speed}s`, '--delay': `${delay}s`, '--petal-alpha': opacity } as CSSProperties}>
           <svg viewBox="0 0 7 9"><path d="M1.5 2.5C4 0 7 2.7 6.5 5C6.1 6.8 4.6 8.1 3 8.8C3.3 6.2 .2 5 1.5 2.5Z" fill="url(#peach-falling)" /></svg>

@@ -4,6 +4,8 @@ name: "Nghỉ Lễ"
 description: "Lịch để bàn thu nhỏ cho widget đếm ngược ngày lễ trên Windows."
 colors:
   canvas: "#1C151A"
+  rail: "#22191F"
+  inset: "#261C23"
   panel: "#2B2028"
   ink: "#FAEEE2"
   muted: "#CEB9B3"
@@ -17,7 +19,7 @@ colors:
   date-paper: "#EED5B3"
 typography:
   display:
-    fontFamily: "Georgia, Segoe UI"
+    fontFamily: "Palatino Linotype, Georgia, Segoe UI"
   body:
     fontFamily: "Segoe UI"
   counter:
@@ -26,8 +28,8 @@ rounded:
   panel: "12px"
   control: "5px"
 spacing:
-  side-inset: "20px"
-  holiday-row-min: "40px"
+  side-inset: "22px"
+  holiday-row-min: "72px"
 components:
   date-stamp: {}
   countdown-face: {}
@@ -47,17 +49,21 @@ Widget nổi dành cho người dùng Windows muốn biết còn bao lâu tới 
 
 Trong Cài đặt, nền mận sẫm và chữ ngà tạo tương phản. Ánh đồng đánh dấu tiêu điểm, thao tác chính và tab đang chọn. Ô ngày dùng nền giấy ngà và chữ nâu sẫm. Viền mờ phân nhóm nội dung, còn viền sáng hơn xác định điều khiển. Trên widget, nền, viền, số và nhãn lấy màu từ bảng riêng của từng dịp. Mặt kính đậm dần từ khu vực minh họa đến vùng chữ để bộ đếm dễ đọc trên nền sáng.
 
+Bảng màu portable dùng lam pháo hoa cho Tết Dương lịch, hồng đào và vàng hổ phách cho hai cảnh Tết Nguyên đán, nâu đồng cho Giỗ Tổ Hùng Vương, xanh ô-liu cho 30/4, xám thép cho Quốc tế Lao động, đỏ cờ cho Quốc khánh, xanh lam ngọc cho Ngày Văn hóa Việt Nam, tím chàm cho Trung thu và xanh thông cho Giáng sinh. Khung tranh trên mỗi thẻ ngày lễ dùng cùng màu với widget của dịp đó.
+
+Mặt widget dùng các mốc màu nền lấy từ ảnh phối mẫu và hai lớp sáng chuyển sắc riêng. Trên widget ngang, lớp thứ nhất sáng quanh tranh bên trái, lớp thứ hai kéo màu phụ sang vùng giờ, phút, giây. Trên widget dọc, hai lớp chuyển từ quanh tranh xuống vùng số. Số đếm dùng màu ngà. Viền kép chuyển từ ánh champagne sang màu nhấn của từng dịp. Khung dịp đang đếm ngược trong Cài đặt dùng cùng màu ánh sáng với widget.
+
 ## Typography
 
-Georgia dùng cho tên dịp, số ngày lớn, mốc ngày và lời chúc. Segoe UI dùng cho nhãn và thao tác. Bahnschrift dùng cho giờ, phút, giây và ngày tháng trên từng dòng, với Segoe UI dự phòng. Dùng số thẳng, cùng bề rộng khi phông chữ hỗ trợ để bộ đếm giữ bố cục ổn định khi giây thay đổi.
+Bản portable dùng Palatino Linotype cho tên dịp, số ngày lớn, các ô thời gian của widget ngang, mốc ngày và lời chúc, với Georgia và Segoe UI dự phòng. Bản Tauri dùng Georgia. Segoe UI dùng cho nhãn và thao tác. Bahnschrift dùng cho các ô thời gian của widget dọc, bộ hẹn giờ và ngày tháng trên từng dòng, với Segoe UI dự phòng. Dùng số thẳng, cùng bề rộng khi phông chữ hỗ trợ để bộ đếm giữ bố cục ổn định khi giây thay đổi.
 
 ## Layout
 
-Bố cục dọc 200 × 250 DIP đặt hình minh họa và tên dịp trên số đếm, sau đó là ba cột thời gian và mốc theo giờ Việt Nam. Ở cỡ gọn, mặt đồng hồ dành chỗ cho số đếm lớn hơn. Bố cục ngang 360 × 84 DIP đưa hình minh họa sang trái. Tên dịp dùng một dòng có chiều cao cố định. Chữ tự thu theo bề rộng, dùng dấu ba chấm ở cỡ tối thiểu và giữ tên đầy đủ trong chú giải. Các tab Cài đặt luôn nằm trên một hàng ngang ở đầu cửa sổ. Nút Xong nằm ở chân cửa sổ và nội dung cuộn theo từng tab.
+Bố cục dọc 200 × 250 DIP đặt hình minh họa và tên dịp trên số đếm, sau đó là ba ô giờ, phút, giây và mốc theo giờ Việt Nam. Ở cỡ gọn, mặt đồng hồ dành chỗ cho số đếm lớn hơn. Bố cục ngang 360 × 84 DIP đưa hình minh họa sang trái. Tên dịp dùng một dòng có chiều cao cố định. Chữ tự thu theo bề rộng, dùng dấu ba chấm ở cỡ tối thiểu và giữ tên đầy đủ trong chú giải. Cài đặt mở ở 960 × 820 DIP lần đầu, trong giới hạn vùng làm việc của màn hình. Khi đủ chỗ, các tab có biểu tượng nằm bên trái. Khi thu hẹp hoặc giảm chiều cao, các tab chuyển lên đầu cửa sổ. Nút Xong nằm ở chân cửa sổ và nội dung cuộn theo từng tab.
 
 ## Elevation & Depth
 
-Dùng viền ngoài ánh đồng và viền chìm để tạo chiều sâu mà không che hình minh họa. Trên mặt đồng hồ, một dấu hình thoi trên đường kẻ mờ phân tách các nhóm số. Trong Cài đặt, mỗi nhóm ngày lễ nằm trong cùng một khung.
+Dùng viền ngoài ánh đồng và viền chìm để tạo chiều sâu mà không che hình minh họa. Trên mặt đồng hồ, một dấu hình thoi trên đường kẻ mờ phân tách các nhóm số. Trong Cài đặt, tờ lịch có hai móc gáy, cạnh tên và tranh của dịp đang xem. Mỗi thẻ ngày lễ có nền và viền riêng.
 
 ## Shapes
 
@@ -67,18 +73,22 @@ Các ô lớn bo nhẹ theo dáng tờ lịch. Điều khiển dùng góc nhỏ 
 
 - **Mặt đồng hồ** dùng bốn vị trí số cố định. Tên dịp, đơn vị và ngày tháng đi kèm số đếm. Nút cài đặt và ẩn hiện khi con trỏ hoặc tiêu điểm bàn phím tới các điều khiển. Kéo cạnh hoặc góc để đổi kích thước theo tỉ lệ. Người dùng bàn phím chỉnh bằng thanh Kích thước widget trong Tùy chọn.
 - **Ô ngày tháng** lấy mốc dương lịch từ đúng bộ đếm. Tiêu đề cho biết dịp đang đếm ngược hay đang diễn ra. Khi thiếu mốc, khu vực này hiển thị cách tiếp tục.
-- **Tab và hàng ngày lễ** dùng điều khiển WPF. Các tab dùng cùng một khung và điều khiển bàn phím WPF. Tab đang chọn có nền mận sáng hơn và đường ánh đồng. Hàng được chọn có dấu tích và nền riêng, còn viền vàng chỉ vị trí bàn phím. Ngày âm lịch có nhãn riêng để phân biệt với mốc dương lịch dùng trong ô ngày tháng.
+- **Thẻ ngày lễ** xếp thành hai cột khi đủ chỗ và một cột khi cửa sổ hẹp. Mỗi thẻ có tranh tĩnh, tên dịp và ngày kèm loại lịch. Dấu tích và nền sáng đánh dấu dịp đang theo dõi. Viền ánh đồng chỉ vị trí bàn phím. Công tắc Đào / Mai nằm trên thẻ Tết Nguyên đán.
 - **Dịp ghim** có tối đa ba ô trên cùng một hàng. Mỗi ô có tên dịp, số ngày và chú giải đầy đủ. Chọn ô để chuyển bộ đếm chính. Bố cục dọc đặt hàng dưới ngày đích. Bố cục ngang đặt hàng dưới các số, cạnh hình minh họa.
-- **Sắp tới** dùng nét gáy lịch cho các dòng và màu vàng cho dịp đang diễn ra. Tên dịp có thể xuống dòng. Ngày dương lịch và số ngày còn lại nằm bên dưới, cạnh ô chọn mốc nhắc dùng mẫu thả xuống chung.
+- **Sắp tới** dùng ô ngày và tháng ở đầu mỗi thẻ. Tên dịp và thời gian còn lại nằm cạnh ô ngày. Dịp đang diễn ra có nền sáng hơn và chữ nhấn màu vàng. Nút ghim và ô chọn mốc nhắc nằm bên phải.
 - **Lịch tháng** trong tab Sắp tới dùng bảy cột từ thứ Hai đến Chủ nhật. Số dương lịch lớn hơn số âm lịch. Dấu chấm đánh dấu dịp theo dõi, gạch dưới đánh dấu hôm nay và nền chọn đánh dấu ngày đang xem. Các dịp trùng ngày dùng cùng mẫu hàng và ô chọn nhắc với danh sách.
 - **Thêm ngày** dùng danh sách thả xuống riêng cho ngày và tháng để chọn mốc dương lịch hằng năm. Khung xem trước dùng bảng màu và cảnh như trên widget. Mặt sinh nhật dùng nền tím mận với dây cờ, bánh kem, bóng bay và quà. Số đếm nằm dưới cảnh ở bố cục dọc và bên cạnh cảnh ở bố cục ngang.
 - **Tùy chọn và nhạc** dùng chung kiểu nút, ô nhập và thanh cuộn trong `PanelTheme.xaml`. Danh sách thả xuống dùng mẫu WPF hiện có và bám bề rộng nút mở. Tùy chọn Chuyển động điều khiển hiệu ứng trên mặt đồng hồ.
-- **Hẹn giờ** dùng số Bahnschrift. Mặt đồng hồ trong tab và cửa sổ nổi lấy nền, viền, chữ và màu nút từ bảng màu của dịp đang hiển thị trên widget Nghỉ Lễ chính. Tab đặt số đếm trong vòng tiến độ hai nét với nút tròn bên dưới. Khung Thời lượng gom ô nhập, các mốc nhanh và nút mở widget. Tab cho sửa giờ, phút, giây ở mọi trạng thái. Áp dụng thời lượng mới giữ trạng thái đang chạy hoặc tạm dừng. Hai mặt đồng hồ chia sẻ thời gian còn lại. Cửa sổ nổi co giãn theo tỉ lệ khi kéo cạnh hoặc góc. Các nút trên thanh tiêu đề hiện khi rê chuột hoặc khi nhận tiêu điểm bàn phím. Chế độ **Thu gọn** đổi cửa sổ thành dải ngang với tên, thời gian còn lại và vạch tiến độ lấy màu nhấn của dịp lễ. Kéo trên mặt đồng hồ hoặc dải để đặt widget ở vị trí bất kỳ. Dải mặc định theo kích thước của widget ngày lễ bố cục ngang. Kéo cạnh hoặc góc dải để chỉnh chiều rộng và chiều cao riêng. Khi hết giờ, số đếm chuyển sang thời gian quá giờ với dấu cộng. Ứng dụng khôi phục trạng thái bộ đếm, vị trí, kích thước và dạng thu gọn sau khi mở lại.
+- **Hẹn giờ** dùng số Bahnschrift. Danh sách bộ hẹn giờ hiển thị tên, số đếm và nút điều khiển của từng bộ. Bộ đang chọn dùng vòng tiến độ và bảng màu của dịp hiện trên widget Nghỉ Lễ chính. Khung cài đặt hiển thị thời lượng, mốc nhanh và mốc đã lưu cho bộ đếm thường, hoặc thời lượng tập trung và nghỉ cho chu kỳ tập trung. Mỗi bộ có cửa sổ nổi riêng. Dải thu gọn hiển thị tên, thời gian và nút bắt đầu hoặc tạm dừng trên vạch tiến độ. Menu chuột phải có **+1 phút** và **Đặt lại**. Trạng thái, vị trí, kích thước và dạng thu gọn của từng cửa sổ được lưu trên máy. Thông báo hết giờ mở bộ hẹn giờ tương ứng.
 - **Thú cưng** dùng ô tùy chọn chung và hình xem trước theo con vật và tỉ lệ đã chọn. Mèo xám xanh có vằn và cuộn tròn khi nghỉ. Chó nâu vàng có tai cụp, vòng cổ và các động tác ngắn khi bật chuyển động. Hắc Long dùng bộ 15 khung đi bộ và lật hướng khi tới mỗi đầu thanh tác vụ. Cửa sổ thú cưng đậu bên ngoài thanh tác vụ, giữ nguyên tiêu điểm ở ứng dụng đang dùng và có thể hiện cùng đồng hồ. Bấm nhẹ vào thú cưng để hiện tên trong nhãn nhỏ phía trên và phát một phản ứng ngắn. Giữ chuột rồi kéo sẽ nhấc thú cưng lên và đổi hướng mặt theo chiều kéo. Khi thanh tác vụ ẩn, mép màn hình thay cho chỗ đậu và có khoảng hở dành cho thao tác gọi thanh tác vụ lên.
+- **Bấm giờ** nằm cạnh Đếm ngược trong tab Hẹn giờ. Mặt số hiển thị tổng thời gian và thời gian vòng hiện tại. Bảng vòng hiển thị thời gian vòng và tổng tại mỗi mốc. Phiên hiện tại và các vòng được lưu trên máy.
+
+- **Hẹn giờ nâng cao** dùng cửa sổ riêng mở từ bộ đếm đang chọn. Năm tab lần lượt chứa chuỗi chặng, lịch chạy, cảnh báo, phím tắt và nhật ký. Chuỗi có kéo thả và nút đổi thứ tự. Lịch ngày cá nhân có thể mở từ dòng sự kiện. Thông báo hết giờ mở danh sách cảnh báo để xác nhận hoặc nhắc lại. Menu khay ưu tiên bộ đang chạy và sắp hết giờ. Nhật ký hiển thị theo khoảng thời gian và xuất CSV.
+
 - **Widget bổ sung** nằm đầu tab Tùy chọn, với nút **Thêm widget** dùng kiểu nút chính màu vàng. Các mục Đếm ngược, Hiển thị, Tiết kiệm pin, Khởi động và Sao lưu và khôi phục nằm bên dưới. Widget bổ sung dùng cùng mặt đồng hồ, cảnh và thao tác kéo viền. Mỗi cửa sổ chọn một dịp và có vị trí, kích thước, bố cục riêng. Khay hệ thống quản lý việc ẩn và mở lại từng cửa sổ. Lịch, tùy chọn hiệu ứng và thông báo nhắc dùng chung.
 - **Tiết kiệm pin** dừng chuyển động theo trạng thái nguồn của Windows khi bật tùy chọn. Lớp giảm sáng theo giờ phủ bên trong khung kính, giữ con trỏ và bàn phím thao tác với widget.
 - **Sao lưu và khôi phục** đặt cạnh các tùy chọn khác. Hộp thoại chọn tệp dùng giao diện Windows. Khôi phục hiển thị số ngày cá nhân, lời nhắc và dịp ghim trước khi xác nhận thay thế, giữ vị trí cửa sổ theo máy đang dùng.
-- **Chuyển động** tập trung vào hình minh họa của từng dịp. `HolidayScene` điều khiển mọi cảnh, kể cả hoa đào, ở tối đa 12 khung hình mỗi giây. Số đếm đổi trực tiếp theo từng giây. Khi tắt Chuyển động hoặc ẩn widget, cảnh dừng.
+- **Chuyển động** tập trung vào hình minh họa của từng dịp. `HolidayScene` điều khiển mọi cảnh, kể cả hoa đào, ở tối đa 12 khung hình mỗi giây cho giao diện gốc và 24 cho Phiên bản 2. Số đếm đổi trực tiếp theo từng giây. Khi tắt Chuyển động hoặc ẩn widget, cảnh dừng.
 
 ## Do's and Don'ts
 

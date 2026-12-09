@@ -48,7 +48,7 @@ namespace NghiLe
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (quitting) return;
-                if (args.Mode == PowerModes.Resume && countdownTimer != null) countdownTimer.Refresh();
+                if (args.Mode == PowerModes.Resume) RefreshTimers();
                 onBattery = WidgetPower.RunsOnBattery();
                 UpdateMotion();
                 UpdateDim(DateTime.Now);

@@ -13,6 +13,7 @@ namespace NghiLe
     {
         private readonly Settings settings;
         private readonly Func<PersonalDate[], bool> save;
+        private readonly Action<PersonalDate> openTimer;
         private readonly ComboBox type;
         private readonly ComboBox calendar;
         private readonly ComboBox lunarMonth;
@@ -22,6 +23,7 @@ namespace NghiLe
         private readonly ComboBox day;
         private readonly ComboBox month;
         private readonly TextBox name;
+        private readonly TextBox time;
         private readonly HolidayScene preview;
         private readonly Border previewFrame;
         private readonly TextBlock heading;
@@ -35,10 +37,12 @@ namespace NghiLe
         private readonly Button confirmDelete;
         private Guid? editingId;
 
-        internal PersonalDatesPage(Settings settings, ResourceDictionary theme, Func<PersonalDate[], bool> save)
+        internal PersonalDatesPage(Settings settings, ResourceDictionary theme, Func<PersonalDate[], bool> save,
+            Action<PersonalDate> openTimer)
         {
             this.settings = settings;
             this.save = save;
+            this.openTimer = openTimer;
             Resources.MergedDictionaries.Add(theme);
 
             var title = PanelPage.SectionHeading("Thêm ngày cá nhân", this, 0);
@@ -51,6 +55,8 @@ namespace NghiLe
                 Name = "PersonalDateName", MaxLength = PersonalDate.MaxNameLength,
                 Style = (Style)FindResource("SettingsTextInput")
             };
+            time = new TextBox { Name = "PersonalDateTime", MaxLength = 5,
+                Style = (Style)FindResource("SettingsTextInput") };
             calendar = Picker("PersonalDateCalendar", "Dương lịch", "Âm lịch Việt Nam");
             lunarMonth = Picker("PersonalDateLunarMonth", "Tháng thường", "Chỉ tháng nhuận", "Tháng thường và tháng nhuận");
             shortMonth = Picker("PersonalDateShortMonth", "Dùng ngày cuối tháng (29)", "Chờ tháng có ngày 30");
@@ -70,6 +76,7 @@ namespace NghiLe
             Grid.SetColumn(monthField, 2);
             dateFields.Children.Add(monthField);
             fields.Children.Add(dateFields);
+            fields.Children.Add(Field("Giờ sự kiện (HH:mm, giờ Việt Nam)", time));
 
             lunarOptions = new StackPanel();
             lunarOptions.Children.Add(Field("Lặp theo tháng âm", lunarMonth));
@@ -91,16 +98,27 @@ namespace NghiLe
                 Child = preview, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
                 BorderBrush = BrushFor("PanelLine")
             };
-            var previewPanel = new StackPanel { Width = 156, Margin = new Thickness(18, 0, 0, 0) };
-            var previewLabel = Copy("Xem trước", 12);
-            previewLabel.Margin = new Thickness(0, 0, 0, 5);
+            var previewPanel = new StackPanel();
+            var previewLabel = Copy("Xem trước trên widget", 12);
+            previewLabel.FontWeight = FontWeights.SemiBold;
+            previewLabel.Margin = new Thickness(0, 0, 0, 8);
             previewPanel.Children.Add(previewLabel);
             previewPanel.Children.Add(previewFrame);
-            var fieldsAndPreview = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-            DockPanel.SetDock(previewPanel, Dock.Right);
-            fieldsAndPreview.Children.Add(previewPanel);
+            var previewCard = new Border { Child = previewPanel, Width = 182, VerticalAlignment = VerticalAlignment.Top,
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(9), Margin = new Thickness(18, 0, 0, 0),
+                BorderThickness = new Thickness(1), BorderBrush = BrushFor("PanelDivider"), Background = BrushFor("PanelInset") };
+            var fieldsAndPreview = new DockPanel();
+            DockPanel.SetDock(previewCard, Dock.Right);
+            fieldsAndPreview.Children.Add(previewCard);
             fieldsAndPreview.Children.Add(fields);
-            Children.Add(fieldsAndPreview);
+            fieldsAndPreview.SizeChanged += (s, e) =>
+            {
+                bool narrow = e.NewSize.Width < 520;
+                previewCard.Width = narrow ? 144 : 182;
+                previewCard.Margin = new Thickness(narrow ? 12 : 18, 0, 0, 0);
+            };
+            Children.Add(new Border { Child = fieldsAndPreview, CornerRadius = new CornerRadius(12), Padding = new Thickness(13),
+                Background = BrushFor("PanelRail"), BorderBrush = BrushFor("PanelDivider"), BorderThickness = new Thickness(1) });
 
             submit = Action("Thêm ngày", "SavePersonalDate", true);
             submit.Click += (s, e) => SaveEntry();
@@ -142,7 +160,16 @@ namespace NghiLe
             Children.Add(list);
 
             type.SelectionChanged += (s, e) => UpdatePreview();
-            preview.IsVisibleChanged += (s, e) => preview.SetMotion(preview.IsVisible && settings.Motion);
+            preview.IsVisibleChanged += (s, e) =>
+            {
+                if (!preview.IsVisible)
+                {
+                    preview.SetMotion(false);
+                    return;
+                }
+                preview.SetMotionVersion(settings.MotionV2);
+                preview.SetMotion(settings.Motion);
+            };
             ResetEditor(false);
             RenderList();
         }
@@ -229,7 +256,7 @@ namespace NghiLe
         {
             confirmation.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             actions.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-            type.IsEnabled = name.IsEnabled = day.IsEnabled = month.IsEnabled = !visible;
+            type.IsEnabled = name.IsEnabled = time.IsEnabled = day.IsEnabled = month.IsEnabled = !visible;
             calendar.IsEnabled = lunarMonth.IsEnabled = !visible;
             shortMonth.IsEnabled = !visible && day.SelectedIndex == 30;
             list.IsEnabled = !visible;
@@ -255,6 +282,7 @@ namespace NghiLe
             heading.Text = "Thêm ngày cá nhân";
             type.SelectedIndex = 0;
             name.Clear();
+            time.Clear();
             calendar.SelectedIndex = lunarMonth.SelectedIndex = shortMonth.SelectedIndex = 0;
             day.SelectedIndex = month.SelectedIndex = 0;
             submit.Content = "Thêm ngày";
@@ -270,6 +298,7 @@ namespace NghiLe
             heading.Text = "Sửa ngày cá nhân";
             type.SelectedIndex = entry.Birthday ? 0 : 1;
             name.Text = entry.Name;
+            time.Text = entry.TimeMinutes.HasValue ? TimerSchedule.FormatTime(entry.TimeMinutes.Value) : "";
             calendar.SelectedIndex = entry.IsLunar ? 1 : 0;
             lunarMonth.SelectedIndex = (int)entry.LunarMonthMode;
             shortMonth.SelectedIndex = entry.SkipShortLunarMonth ? 1 : 0;
@@ -305,6 +334,18 @@ namespace NghiLe
                 return;
             }
 
+            int minutes;
+            int? eventTime = null;
+            if (time.Text.Trim().Length > 0)
+            {
+                if (!TimerSchedule.TryTime(time.Text, out minutes))
+                {
+                    Announce("Nhập giờ hợp lệ, ví dụ 08:30, hoặc để trống.", true);
+                    time.Focus();
+                    return;
+                }
+                eventTime = minutes;
+            }
             var original = CurrentEntry();
             bool birthday = type.SelectedIndex == 0;
             string title = name.Text.Trim();
@@ -318,6 +359,7 @@ namespace NghiLe
                 LunarMonthMode = (LunarMonthMode)Math.Max(0, lunarMonth.SelectedIndex),
                 SkipShortLunarMonth = shortMonth.SelectedIndex == 1,
                 Birthday = birthday,
+                TimeMinutes = eventTime,
                 Enabled = original == null || original.Enabled
             };
             var dates = original == null ? settings.PersonalDates.Concat(new[] { entry }).ToArray() :
@@ -352,9 +394,15 @@ namespace NghiLe
                 edit.VerticalAlignment = VerticalAlignment.Center;
                 AutomationProperties.SetName(edit, "Sửa " + entry.Name + ", " + stamp);
                 edit.Click += (s, e) => EditEntry(settings.PersonalDates.First(date => date.Id == entry.Id));
+                var timer = Action("Hẹn giờ", "OpenPersonalTimer");
+                timer.Margin = new Thickness(8, 0, 0, 0);
+                timer.VerticalAlignment = VerticalAlignment.Center;
+                AutomationProperties.SetName(timer, "Hẹn giờ cho " + entry.Name);
+                timer.Click += (s, e) => openTimer(entry);
                 var rowContent = new DockPanel();
                 if (entry.IsLunar) stamp += entry.LunarMonthMode == LunarMonthMode.LeapOnly ? " ÂL nhuận" :
                     entry.LunarMonthMode == LunarMonthMode.Both ? " ÂL cả hai" : " ÂL";
+                if (entry.TimeMinutes.HasValue) stamp += " · " + TimerSchedule.FormatTime(entry.TimeMinutes.Value);
                 var dateLabel = Copy(stamp, 13);
                 dateLabel.MinWidth = 47;
                 dateLabel.Margin = new Thickness(8, 0, 0, 0);
@@ -385,6 +433,8 @@ namespace NghiLe
                 var row = new DockPanel { Margin = new Thickness(0, 0, 0, 3) };
                 DockPanel.SetDock(edit, Dock.Right);
                 row.Children.Add(edit);
+                DockPanel.SetDock(timer, Dock.Right);
+                row.Children.Add(timer);
                 row.Children.Add(toggle);
                 list.Children.Add(row);
             }
