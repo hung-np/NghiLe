@@ -38,11 +38,8 @@ namespace NghiLe
             var header = new DockPanel();
             switchView = new Button { Name = "SwitchUpcomingView", Content = "Xem lịch tháng", FontSize = 13, MinHeight = 30,
                 VerticalAlignment = VerticalAlignment.Center };
-            switchView.Click += (s, e) =>
-            {
-                showingCalendar = !showingCalendar;
-                Refresh(new DateTimeOffset(LocalDay, HolidayCountdown.VietnamOffset));
-            };
+            switchView.Click += (s, e) => ShowCalendar(!showingCalendar,
+                new DateTimeOffset(LocalDay, HolidayCountdown.VietnamOffset));
             DockPanel.SetDock(switchView, Dock.Right);
             header.Children.Add(switchView);
             header.Children.Add(PanelPage.SectionHeading("Dịp sắp tới", this, 0));
@@ -73,6 +70,12 @@ namespace NghiLe
             };
             chooseHolidays.Click += (s, e) => openHolidays();
             Children.Add(chooseHolidays);
+        }
+
+        internal void ShowCalendar(bool calendarView, DateTimeOffset local)
+        {
+            showingCalendar = calendarView;
+            Refresh(local);
         }
 
         internal void Refresh(DateTimeOffset local)

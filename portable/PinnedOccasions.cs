@@ -106,9 +106,7 @@ namespace NghiLe
                 var button = MakeButton("", item.Name + "\n" + OccasionReminders.CountdownLabel(item, today) +
                     " · " + item.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), () =>
                 {
-                    config.DisplayedOccurrenceKey = item.Key;
-                    UpdateClock();
-                    ScheduleSave();
+                    SelectWidgetOccasion(item);
                 });
                 button.Tag = item.Id;
                 button.Content = lines;

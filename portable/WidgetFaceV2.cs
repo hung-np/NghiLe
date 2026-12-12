@@ -21,6 +21,7 @@ namespace NghiLe
             v2FaceActive = true;
             bool wide = config.Horizontal;
             bool pinned = PinsVisible;
+            bool largeDigits = EnlargeDigits;
             face.RowDefinitions.Clear();
             face.ColumnDefinitions.Clear();
             foreach (UIElement item in face.Children)
@@ -45,10 +46,12 @@ namespace NghiLe
             Rect art, headline, quantity, times;
             if (wide)
             {
-                art = new Rect(243, 9, 105, 64);
-                headline = new Rect(14, pinned ? 5 : 10, 113, 17);
-                quantity = new Rect(14, pinned ? 21 : 28, 119, pinned ? 27 : 43);
-                times = new Rect(138, pinned ? 7 : 20, 96, pinned ? 37 : 43);
+                art = largeDigits ? new Rect(258, 9, 90, 64) : new Rect(243, 9, 105, 64);
+                headline = new Rect(14, pinned ? 5 : 10, largeDigits ? 122 : 113, 17);
+                quantity = largeDigits ? new Rect(11, pinned ? 20 : 27, 124, pinned ? 30 : 50)
+                    : new Rect(14, pinned ? 21 : 28, 119, pinned ? 27 : 43);
+                times = largeDigits ? new Rect(139, pinned ? 5 : 17, 115, pinned ? 43 : 48)
+                    : new Rect(138, pinned ? 7 : 20, 96, pinned ? 37 : 43);
             }
             else
             {
@@ -57,6 +60,12 @@ namespace NghiLe
                 headline = new Rect(14, 11, 170, 21);
                 quantity = new Rect(14, pinned ? 105 : 118, 170, pinned ? 56 : 71);
                 times = new Rect(12, pinned ? 164 : 190, 174, pinned ? 34 : 35);
+                if (largeDigits)
+                {
+                    if (!celebrating) art = new Rect(12, 35, 174, pinned ? 52 : 64);
+                    quantity = new Rect(14, pinned ? 89 : 101, 170, pinned ? 80 : 90);
+                    times = new Rect(12, pinned ? 171 : 194, 174, pinned ? 40 : 44);
+                }
             }
 
             PlaceVersion2(v2ArtworkWell, art);
@@ -64,6 +73,12 @@ namespace NghiLe
             holidayScene.SetEditorialArtwork(new Rect(art.X + 1, art.Y + 1, art.Width - 2, art.Height - 2));
             PlaceVersion2(titleLabel, headline);
             PlaceVersion2(dayCount, quantity);
+            if (wide && largeDigits)
+            {
+                dayCount.Width = double.NaN;
+                dayCount.HorizontalAlignment = HorizontalAlignment.Center;
+                dayCount.Margin = new Thickness(quantity.X, quantity.Y, WidgetSize.HorizontalWidth - 2 - quantity.Right, 0);
+            }
             PlaceVersion2(clock, times);
             PlaceVersion2(v2ClockRail, times);
             v2ClockRail.Visibility = celebrating ? Visibility.Collapsed : Visibility.Visible;
@@ -74,14 +89,15 @@ namespace NghiLe
             year.MaxWidth = headline.Width * 1.25;
             ((Viewbox)titleLabel.Children[0]).HorizontalAlignment = HorizontalAlignment.Left;
             year.TextAlignment = TextAlignment.Left;
-            dayCount.Orientation = Orientation.Horizontal;
-            days.Height = quantity.Height;
+            bool stackDay = largeDigits && !wide;
+            dayCount.Orientation = stackDay ? Orientation.Vertical : Orientation.Horizontal;
+            days.Height = stackDay ? quantity.Height - 15 : quantity.Height;
             days.FontFamily = CounterFont;
             days.FontWeight = FontWeights.SemiBold;
-            days.TextAlignment = TextAlignment.Left;
-            dayUnit.Margin = new Thickness(9, 0, 0, wide ? 0 : 1);
+            days.TextAlignment = stackDay ? TextAlignment.Center : TextAlignment.Left;
+            dayUnit.Margin = new Thickness(stackDay ? 0 : largeDigits ? 5 : 9, 0, 0, wide ? 0 : 1);
             dayUnit.VerticalAlignment = VerticalAlignment.Center;
-            dayUnit.TextAlignment = TextAlignment.Left;
+            dayUnit.TextAlignment = stackDay ? TextAlignment.Center : TextAlignment.Left;
             dayUnit.TextWrapping = TextWrapping.Wrap;
             dayUnit.FontSize = wide ? 8.5 : compact ? 12 : 10.5;
 
@@ -93,7 +109,7 @@ namespace NghiLe
                 cell.BorderThickness = i == 0 ? new Thickness(0) : new Thickness(1, 0, 0, 0);
                 ((StackPanel)cell.Child).VerticalAlignment = VerticalAlignment.Center;
                 time[i].FontFamily = CounterFont;
-                time[i].FontSize = wide || pinned ? 17 : 18.5;
+                time[i].FontSize = largeDigits ? (pinned ? 21 : wide ? 23 : 24) : wide || pinned ? 17 : 18.5;
                 clockUnits[i].FontSize = wide ? 7.25 : 8;
             }
 
@@ -132,12 +148,14 @@ namespace NghiLe
             if (wide)
             {
                 days.FontSize = PinsVisible ? (wideNumber ? 22 : 29) : wideNumber ? 28 : digits == 3 ? 34 : 42;
+                if (EnlargeDigits) days.FontSize += wideNumber ? 2 : 4;
                 dayUnit.MaxWidth = Math.Min(60, Math.Max(37, 109 - digits * days.FontSize * .57));
             }
             else
             {
                 days.FontSize = PinsVisible ? (wideNumber ? 41 : 54) : wideNumber ? 49 : compact ? 67 : 63;
-                dayUnit.MaxWidth = Math.Min(82, Math.Max(42, 163 - digits * days.FontSize * .54));
+                if (EnlargeDigits) days.FontSize += wideNumber ? 5 : 7;
+                dayUnit.MaxWidth = EnlargeDigits ? dayCount.Width : Math.Min(82, Math.Max(42, 163 - digits * days.FontSize * .54));
             }
         }
 
@@ -215,6 +233,8 @@ namespace NghiLe
             fill.GradientStops.Insert(1, new GradientStop(Tint(Version2Slate, .74 + density * .26), .49));
             var wash = LacquerGlow(currentPalette.Reflection, wide ? new Point(.84, .23) : new Point(.45, .20),
                 wide ? new Size(.34, .79) : new Size(.76, .52), .29 + density * .12);
+            BrightenWidgetGradient(fill);
+            BrightenWidgetGradient(wash);
             var aperture = new RectangleGeometry(new Rect(0, 0, 1, 1));
             var layers = new DrawingGroup();
             layers.Children.Add(new GeometryDrawing(fill, null, aperture));
@@ -230,7 +250,7 @@ namespace NghiLe
             var panel = PanelPage.Blend(Version2Slate, currentPalette.Shade, .24);
             glass.BorderBrush = SatinTrim(Version2Slate, accent, .61, .26);
             v2ArtworkWell.BorderBrush = SatinTrim(panel, accent, .44, .24);
-            v2ArtworkWell.Background = LacquerGlow(accent, new Point(.57, .75), new Size(.78, .92), .25);
+            v2ArtworkWell.Background = LacquerGlow(BrightenWidgetColor(accent), new Point(.57, .75), new Size(.78, .92), .25);
             var railTop = PanelPage.Blend(panel, accent, .15);
             var railBottom = PanelPage.Blend(panel, ReadColor("#090C11"), .46);
             v2ClockRail.Background = new LinearGradientBrush(railTop, railBottom, 90);
@@ -256,6 +276,7 @@ namespace NghiLe
             var finish = new LinearGradientBrush(PanelPage.Blend(baseColor, accent, light),
                 PanelPage.Blend(baseColor, accent, shade), new Point(.1, 0), new Point(.83, 1));
             finish.GradientStops.Insert(1, new GradientStop(PanelPage.Blend(baseColor, accent, light * .68), .49));
+            BrightenWidgetGradient(finish);
             finish.Freeze();
             return finish;
         }

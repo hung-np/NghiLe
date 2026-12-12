@@ -303,9 +303,15 @@ namespace NghiLe
             tab.Focus();
         }
 
-        internal void RefreshUpcoming(DateTimeOffset local)
+        internal void OpenMonthCalendar(DateTimeOffset local)
         {
-            if (upcomingPage != null && upcomingTab.IsSelected && upcomingPage.LocalDay != local.Date)
+            Open(true);
+            upcomingPage.ShowCalendar(true, local);
+        }
+
+        internal void RefreshUpcoming(DateTimeOffset local, bool force = false)
+        {
+            if (upcomingPage != null && upcomingTab.IsSelected && (force || upcomingPage.LocalDay != local.Date))
                 upcomingPage.Refresh(local);
         }
 

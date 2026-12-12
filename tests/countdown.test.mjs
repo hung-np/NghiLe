@@ -51,7 +51,7 @@ test('Cài đặt khôi phục chính xác và bỏ qua dữ liệu hỏng', () 
 
 test('Kéo góc đổi cả hai chiều theo tỉ lệ 4:5, trong giới hạn', () => {
   assert.deepEqual(dimensions(widthFromDrag(200, -40, -50)), { width: 160, height: 200 });
-  assert.deepEqual(dimensions(widthFromDrag(200, -180, -225)), { width: 120, height: 150 });
+  assert.deepEqual(dimensions(widthFromDrag(200, -180, -225)), { width: 90, height: 112.5 });
   assert.deepEqual(dimensions(widthFromDrag(200, 300, 375)), { width: 360, height: 450 });
 });
 

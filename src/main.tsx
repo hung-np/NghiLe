@@ -55,6 +55,7 @@ function App() {
   const resize = useRef<{ busy: boolean; next?: { width: number; save: boolean } }>({ busy: false });
   const motion = settings.motion && visible;
   const compact = isCompact(scale * widgetWidth);
+  const largeDigits = scale <= .5;
 
   useEffect(() => {
     const update = () => setScale(currentScale());
@@ -118,7 +119,7 @@ function App() {
   }
 
   return (
-    <main className={`widget ${settings.motionV2 ? 'layout-v2' : ''} ${motion ? (settings.motionV2 ? 'animate animate-v2' : 'animate') : ''} ${compact ? 'compact' : ''} ${panel ? 'panel-open' : ''}`}
+    <main className={`widget ${settings.motionV2 ? 'layout-v2' : ''} ${motion ? (settings.motionV2 ? 'animate animate-v2' : 'animate') : ''} ${compact ? 'compact' : ''} ${largeDigits ? 'large-digits' : ''} ${panel ? 'panel-open' : ''}`}
       style={{ '--glass': settings.glass / 100, '--scale': scale } as CSSProperties}>
       {panel === 'music' ? <Music player={music} back={() => setPanel('settings')} /> : panel ? (
         <section className="panel-page settings" aria-labelledby="settings-title">

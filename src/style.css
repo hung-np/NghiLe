@@ -14,12 +14,15 @@
 body { margin: 0; overflow: hidden; user-select: none; }
 p { margin: 0; }
 .widget {
+  --widget-paint-brightness: 1.05;
+  --widget-frame-gold: rgb(from var(--gold)
+    calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)));
   position: relative;
   isolation: isolate;
   width: 200px;
   height: 250px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--gold) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-frame-gold) 70%, transparent);
   border-radius: 18px;
   transform: scale(var(--scale, 1));
   transform-origin: top left;
@@ -30,6 +33,7 @@ p { margin: 0; }
   inset: 0;
   content: "";
   z-index: -1;
+  filter: brightness(var(--widget-paint-brightness));
   background: linear-gradient(160deg,
     color-mix(in srgb, #763a45, transparent calc((1 - var(--glass, .57)) * 74%)),
     color-mix(in srgb, #451e2b, transparent calc((1 - var(--glass, .57)) * 33%)) 31%,
@@ -39,7 +43,7 @@ p { margin: 0; }
 .widget::after {
   position: absolute;
   inset: 4px;
-  border: 1px solid color-mix(in srgb, var(--gold) 31%, transparent);
+  border: 1px solid color-mix(in srgb, var(--widget-frame-gold) 31%, transparent);
   border-radius: 13px;
   content: "";
   pointer-events: none;
@@ -65,6 +69,7 @@ p { margin: 0; }
   border-radius: 12px;
   background: radial-gradient(ellipse at 64% 22%, #d58264b8, transparent 70%),
     linear-gradient(142deg, #9d515286, #25151de8 77%);
+  filter: brightness(var(--widget-paint-brightness));
 }
 .foil-halo::after {
   position: absolute;
@@ -124,7 +129,11 @@ p { margin: 0; }
 .compact .day-unit { font-size: 11px; line-height: 14px; }
 
 .layout-v2:not(.panel-open) {
-  border-color: #947c7b #544954 #51454d #756068;
+  border-color:
+    rgb(from #947c7b calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)))
+    rgb(from #544954 calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)))
+    rgb(from #51454d calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)))
+    rgb(from #756068 calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)));
   border-radius: 15px;
 }
 .layout-v2:not(.panel-open)::before {
@@ -136,7 +145,8 @@ p { margin: 0; }
 .layout-v2 .weather {
   inset: 35px 11px auto;
   height: 80px;
-  border: 1px solid #806970;
+  border: 1px solid rgb(from #806970
+    calc(r * var(--widget-paint-brightness)) calc(g * var(--widget-paint-brightness)) calc(b * var(--widget-paint-brightness)));
   border-radius: 10px;
   background: #21212b;
 }
@@ -203,6 +213,26 @@ p { margin: 0; }
   font-size: 9px;
 }
 .layout-v2 .controls { inset: 5px 5px auto auto; }
+
+.large-digits:not(.layout-v2) .days { height: 101px; font-size: 94px; line-height: 101px; }
+.large-digits:not(.layout-v2) .days.wide-number { font-size: 66px; }
+.large-digits:not(.layout-v2) .face-divider { height: 7px; margin-top: 3px; }
+.large-digits:not(.layout-v2) .clock .numeral { font-size: 29px; line-height: 34px; }
+.layout-v2.large-digits .weather { height: 66px; }
+.layout-v2.large-digits .face { grid-template: 24px 66px 75px 14px 44px / 1fr; }
+.layout-v2.large-digits .year { grid-area: 1 / 1; }
+.layout-v2.large-digits .days {
+  grid-area: 3 / 1;
+  height: 75px;
+  padding: 0;
+  font-size: 74px;
+  line-height: 75px;
+  justify-self: center;
+}
+.layout-v2.large-digits .days.wide-number { font-size: 56px; }
+.layout-v2.large-digits .day-unit { grid-area: 4 / 1; margin: 0; justify-self: center; }
+.layout-v2.large-digits .clock { grid-area: 5 / 1; height: 42px; }
+.layout-v2.large-digits .clock .numeral { font-size: 24px; line-height: 26px; }
 
 .controls {
   position: absolute;

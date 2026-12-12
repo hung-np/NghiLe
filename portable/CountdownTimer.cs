@@ -19,6 +19,8 @@ namespace NghiLe
 
     public sealed class TimerSession
     {
+        internal const double MinimumScale = .6;
+
         internal const int MaximumSeconds = 999 * 3600 + 59 * 60 + 59;
         internal const int DefaultSeconds = 30 * 60;
         internal const string DefaultName = "Hẹn giờ";
@@ -106,7 +108,7 @@ namespace NghiLe
             session.PendingAlerts = (session.PendingAlerts ?? new string[0])
                 .Where(label => !string.IsNullOrWhiteSpace(label)).ToArray();
             if (!ValidCoordinate(session.X) || !ValidCoordinate(session.Y)) session.X = session.Y = null;
-            session.Scale = WidgetSize.Clamp(session.Scale);
+            session.Scale = WidgetSize.Clamp(session.Scale, MinimumScale);
             if (!ValidCoordinate(session.CompactWidth) || !ValidCoordinate(session.CompactHeight) ||
                 session.CompactWidth <= 0 || session.CompactHeight <= 0)
                 session.CompactWidth = session.CompactHeight = null;
@@ -1276,10 +1278,15 @@ namespace NghiLe
         private WidgetEdge resizeEdge;
         private Point resizeStart;
         private Matrix resizeFromDevice;
+        private readonly FrameResizeQueue frameResize;
+
+        internal bool IsResizing { get { return resizeEdge != WidgetEdge.None; } }
+        internal event Action ResizeCompleted;
 
         internal TimerWidgetWindow(CountdownTimer timer, ResourceDictionary theme, ResourceDictionary palette, Action edit)
         {
             this.timer = timer;
+            frameResize = new FrameResizeQueue(ResizeAt);
             Width = designSize.Width;
             Height = designSize.Height;
             ShowInTaskbar = false;
@@ -1384,20 +1391,26 @@ namespace NghiLe
                     Cursor = WidgetSize.ResizeCursor(ResizeEdgeAt(point));
                     return;
                 }
-                ResizeAt(PointToScreen(point));
+                frameResize.Queue(PointToScreen(point));
                 e.Handled = true;
             };
             PreviewMouseLeftButtonUp += (s, e) =>
             {
                 if (resizeEdge == WidgetEdge.None) return;
-                ResizeAt(PointToScreen(e.GetPosition(this)));
+                frameResize.Queue(PointToScreen(e.GetPosition(this)));
                 EndResize();
                 e.Handled = true;
             };
             LostMouseCapture += (s, e) => { if (e.OriginalSource == this) EndResize(); };
             PreviewKeyDown += HandleKey;
             timer.Changed += Refresh;
-            Closed += (s, e) => timer.Changed -= Refresh;
+            IsVisibleChanged += (s, e) => { if (!IsVisible) EndResize(); };
+            Closing += (s, e) => EndResize();
+            Closed += (s, e) =>
+            {
+                frameResize.Cancel();
+                timer.Changed -= Refresh;
+            };
             Refresh();
         }
 
@@ -1447,9 +1460,10 @@ namespace NghiLe
 
         internal void SavePlacement(TimerSession session)
         {
+            frameResize.Flush();
             session.X = Left;
             session.Y = Top;
-            session.Scale = WidgetSize.Clamp((compactMode ? expandedSize.Width : Width) / designSize.Width);
+            session.Scale = WidgetSize.Clamp((compactMode ? expandedSize.Width : Width) / designSize.Width, TimerSession.MinimumScale);
             session.Compact = compactMode;
             session.CompactWidth = customCompactSize.HasValue ? (double?)customCompactSize.Value.Width : null;
             session.CompactHeight = customCompactSize.HasValue ? (double?)customCompactSize.Value.Height : null;
@@ -1519,7 +1533,8 @@ namespace NghiLe
                 return;
             }
 
-            double scale = WidgetSize.ResizeScale(resizeBounds.Width / designSize.Width, delta, resizeEdge, designSize);
+            double scale = WidgetSize.ResizeScale(resizeBounds.Width / designSize.Width, delta, resizeEdge, designSize,
+                TimerSession.MinimumScale);
             ResizeTo(new Size(designSize.Width * scale, designSize.Height * scale), resizeBounds, resizeEdge);
         }
 
@@ -1536,10 +1551,12 @@ namespace NghiLe
 
         private void EndResize()
         {
-            if (resizeEdge == WidgetEdge.None) return;
+            if (!IsResizing) return;
+            frameResize.Flush();
             resizeEdge = WidgetEdge.None;
             if (IsMouseCaptured) ReleaseMouseCapture();
             Cursor = IsMouseOver ? WidgetSize.ResizeCursor(ResizeEdgeAt(Mouse.GetPosition(this))) : null;
+            if (ResizeCompleted != null) ResizeCompleted();
         }
 
         private void UpdateHeaderControls()
@@ -1590,7 +1607,7 @@ namespace NghiLe
             }
             else
             {
-                double scale = WidgetSize.Clamp(Width / designSize.Width + adjustment);
+                double scale = WidgetSize.Clamp(Width / designSize.Width + adjustment, TimerSession.MinimumScale);
                 ResizeTo(new Size(designSize.Width * scale, designSize.Height * scale), Bounds, keyboardEdge);
             }
             e.Handled = true;

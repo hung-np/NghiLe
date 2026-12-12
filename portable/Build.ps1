@@ -19,7 +19,7 @@ $artwork = Join-Path $root 'data/peach.json'
 $birthday = Join-Path $root 'data/birthday.png'
 $hacLongWalk = Join-Path $root 'data/hac-long-walk.png'
 $theme = Join-Path $PSScriptRoot 'PanelTheme.xaml'
-$sources = 'NghiLe.cs', 'WidgetFaceV2.cs', 'WidgetPolishV2.cs', 'CountdownUnits.cs', 'HolidayCountdown.cs', 'HolidayScene.cs', 'HolidayArtwork.cs', 'PeachScene.cs', 'HolidayDiorama.cs', 'HolidayDioramaMotion.cs', 'HolidayMotion.cs', 'TetDiorama.cs', 'HolidayDioramaModels.cs', 'LacquerDioramas.cs',
+$sources = 'NghiLe.cs', 'WidgetQuickActions.cs', 'WidgetFaceV2.cs', 'WidgetPolishV2.cs', 'CountdownUnits.cs', 'HolidayCountdown.cs', 'HolidayScene.cs', 'HolidayArtwork.cs', 'PeachScene.cs', 'HolidayDiorama.cs', 'HolidayDioramaMotion.cs', 'HolidayMotion.cs', 'TetDiorama.cs', 'HolidayDioramaModels.cs', 'LacquerDioramas.cs',
     'PersonalDate.cs', 'PersonalDateArtwork.cs', 'PersonalDatesPage.cs', 'PanelPage.cs', 'SettingsWindow.cs',
     'OccasionReminders.cs', 'PinnedOccasions.cs', 'UpcomingPage.cs', 'MonthCalendarView.cs', 'VietnameseCalendar.cs',
     'PetArtwork.cs', 'TaskbarPet.cs',

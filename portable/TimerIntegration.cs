@@ -160,8 +160,9 @@ namespace NghiLe
                 window.Left -= offset;
                 window.Top -= offset;
             }
-            window.LocationChanged += (s, e) => ScheduleTimerPlacementSave();
-            window.SizeChanged += (s, e) => ScheduleTimerPlacementSave();
+            window.LocationChanged += (s, e) => { if (!window.IsResizing) ScheduleTimerPlacementSave(); };
+            window.SizeChanged += (s, e) => { if (!window.IsResizing) ScheduleTimerPlacementSave(); };
+            window.ResizeCompleted += ScheduleTimerPlacementSave;
             window.IsVisibleChanged += (s, e) => ScheduleTimerPlacementSave();
             window.Closed += (s, e) =>
             {

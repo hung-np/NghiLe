@@ -42,6 +42,8 @@ namespace NghiLe
         public bool Use3D { get; set; }
         public bool ApricotNewYear { get; set; }
         public bool Horizontal { get; set; }
+        public bool PositionLocked { get; set; }
+        public bool HideSeconds { get; set; }
         public int Glass { get; set; }
         public double Scale { get; set; }
         public double? X { get; set; }
@@ -112,7 +114,7 @@ namespace NghiLe
     {
         private const double EdgeInset = 7;
         private const double CornerInset = 16;
-        internal const double MinimumScale = .6;
+        internal const double MinimumScale = .45;
         internal const double MaximumScale = 1.8;
         internal const double Width = 200;
         internal const double Height = 250;
@@ -124,16 +126,17 @@ namespace NghiLe
         internal const double OuterFrameOpacity = .70;
         internal const double InnerFrameOpacity = .38;
         internal const double CompactScale = .8;
+        internal const double LargeDigitsScale = .5;
 
-        internal static double Clamp(double scale)
+        internal static double Clamp(double scale, double minimumScale = MinimumScale)
         {
             if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0) return 1;
-            return LimitScale(scale);
+            return LimitScale(scale, minimumScale);
         }
 
-        private static double LimitScale(double scale)
+        private static double LimitScale(double scale, double minimumScale)
         {
-            return Math.Max(MinimumScale, Math.Min(MaximumScale, scale));
+            return Math.Max(minimumScale, Math.Min(MaximumScale, scale));
         }
 
         internal static Size Clock(bool horizontal)
@@ -146,10 +149,10 @@ namespace NghiLe
             return FromDrag(scale, dx, dy, Clock(horizontal));
         }
 
-        private static double FromDrag(double scale, double dx, double dy, Size size)
+        private static double FromDrag(double scale, double dx, double dy, Size size, double minimumScale = MinimumScale)
         {
             return LimitScale(scale + (dx * size.Width + dy * size.Height) /
-                (size.Width * size.Width + size.Height * size.Height));
+                (size.Width * size.Width + size.Height * size.Height), minimumScale);
         }
 
         internal static WidgetEdge EdgeAt(Point point, Size size, double edgeInset = EdgeInset, double cornerInset = CornerInset)
@@ -171,12 +174,12 @@ namespace NghiLe
             return ResizeScale(scale, delta, edge, Clock(horizontal));
         }
 
-        internal static double ResizeScale(double scale, Vector delta, WidgetEdge edge, Size size)
+        internal static double ResizeScale(double scale, Vector delta, WidgetEdge edge, Size size, double minimumScale = MinimumScale)
         {
             int x = Direction(edge, WidgetEdge.Left, WidgetEdge.Right);
             int y = Direction(edge, WidgetEdge.Top, WidgetEdge.Bottom);
-            if (x != 0 && y != 0) return FromDrag(scale, x * delta.X, y * delta.Y, size);
-            return LimitScale(scale + x * delta.X / size.Width + y * delta.Y / size.Height);
+            if (x != 0 && y != 0) return FromDrag(scale, x * delta.X, y * delta.Y, size, minimumScale);
+            return LimitScale(scale + x * delta.X / size.Width + y * delta.Y / size.Height, minimumScale);
         }
 
         internal static Point ResizeOrigin(Rect start, Size target, WidgetEdge edge)
@@ -207,6 +210,38 @@ namespace NghiLe
         {
             return (edge & first) != 0 ? -1 : (edge & last) != 0 ? 1 : 0;
         }
+    }
+
+    internal sealed class FrameResizeQueue
+    {
+        private readonly Action<Point> resize;
+        private Point? pending;
+
+        internal FrameResizeQueue(Action<Point> resize) { this.resize = resize; }
+
+        internal void Queue(Point point)
+        {
+            bool scheduled = pending.HasValue;
+            pending = point;
+            if (!scheduled) CompositionTarget.Rendering += OnRendering;
+        }
+
+        internal void Flush()
+        {
+            if (!pending.HasValue) return;
+            var point = pending.Value;
+            Cancel();
+            resize(point);
+        }
+
+        internal void Cancel()
+        {
+            if (!pending.HasValue) return;
+            pending = null;
+            CompositionTarget.Rendering -= OnRendering;
+        }
+
+        private void OnRendering(object sender, EventArgs args) { Flush(); }
     }
 
     internal static class Calendar
@@ -398,7 +433,7 @@ namespace NghiLe
         private Rect resizeBounds;
         private Matrix resizeFromDevice;
         private double resizeScale;
-        private Point? pendingResizePoint;
+        private readonly FrameResizeQueue frameResize;
         private bool resizing { get { return resizeEdge != WidgetEdge.None; } }
         private bool movingWindow;
         private readonly TextBlock year = Label("", 14, false);
@@ -424,6 +459,7 @@ namespace NghiLe
         private bool quitting;
         private bool ready;
         private bool compact;
+        private bool EnlargeDigits { get { return config.Scale <= WidgetSize.LargeDigitsScale; } }
         private DateTimeOffset? displayedTarget;
         private CountdownUnit? displayedUnit;
         private long displayedExtraDays;
@@ -447,6 +483,7 @@ namespace NghiLe
         private Widget(SettingsFile file, Widget host, WidgetProfile profile)
         {
             this.file = file;
+            frameResize = new FrameResizeQueue(ResizeAt);
             this.host = host;
             this.profile = profile;
             config = IsCompanion ? host.SettingsForWidget(profile) : file.Read();
@@ -469,6 +506,7 @@ namespace NghiLe
             surface.Children.Add(holidayScene);
             BuildFace();
             BuildControls();
+            BuildWidgetMenu();
             surface.Children.Add(dimLayer);
             ApplyOrientation();
             SetScale(config.Scale);
@@ -478,6 +516,8 @@ namespace NghiLe
                 tray = new Forms.NotifyIcon { Icon = icon, Text = ProductName + " · Đếm ngược ngày lễ", Visible = true };
                 trayMenu = new Forms.ContextMenu();
                 trayMenu.MenuItems.Add("Mở widget", (s, e) => ShowWidget());
+                var positionLock = trayMenu.MenuItems.Add("Khóa vị trí widget", (s, e) => TogglePositionLock());
+                trayMenu.Popup += (s, e) => positionLock.Checked = config.PositionLocked;
                 trayMenu.MenuItems.Add("Thêm widget", (s, e) => AddCompanion());
                 companionMenu = trayMenu.MenuItems.Add("Widget bổ sung");
                 trayMenu.Popup += (s, e) => RefreshCompanionMenu();
@@ -500,7 +540,7 @@ namespace NghiLe
 
             PreviewMouseLeftButtonDown += (s, e) =>
             {
-                if (InControl(e.OriginalSource as DependencyObject)) return;
+                if (config.PositionLocked || InControl(e.OriginalSource as DependencyObject)) return;
                 var point = e.GetPosition(this);
                 var edge = WidgetSize.EdgeAt(point, RenderSize);
                 if (edge != WidgetEdge.None)
@@ -512,6 +552,7 @@ namespace NghiLe
                 movingWindow = true;
                 try { DragMove(); }
                 finally { movingWindow = false; }
+                SnapToScreenEdge();
                 ScheduleSave();
                 ResetPetDelay();
             };
@@ -520,20 +561,20 @@ namespace NghiLe
                 var point = e.GetPosition(this);
                 if (resizing)
                 {
-                    QueueResizeAt(PointToScreen(point));
+                    frameResize.Queue(PointToScreen(point));
                     e.Handled = true;
                 }
                 else
                 {
-                    var edge = WidgetSize.EdgeAt(point, RenderSize);
-                    SetResizeCursor(edge != WidgetEdge.None && InControl(e.OriginalSource as DependencyObject)
-                        ? WidgetEdge.None : edge);
+                    var edge = config.PositionLocked || InControl(e.OriginalSource as DependencyObject)
+                        ? WidgetEdge.None : WidgetSize.EdgeAt(point, RenderSize);
+                    SetResizeCursor(edge);
                 }
             };
             PreviewMouseLeftButtonUp += (s, e) =>
             {
                 if (!resizing) return;
-                QueueResizeAt(PointToScreen(e.GetPosition(this)));
+                frameResize.Queue(PointToScreen(e.GetPosition(this)));
                 EndEdgeResize();
                 e.Handled = true;
             };
@@ -626,7 +667,7 @@ namespace NghiLe
                 Microsoft.Win32.SystemEvents.TimeChanged -= OnTimeChanged;
                 Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
                 tick.Stop(); reminderTick.Stop(); petDelay.Stop(); save.Stop();
-                if (pendingResizePoint.HasValue) CompositionTarget.Rendering -= ResizeOnRender;
+                frameResize.Cancel();
                 if (pet != null) { pet.Stop(); pet.Close(); }
                 if (music != null) music.Dispose();
                 if (playlist != null) playlist.Dispose();
@@ -772,10 +813,11 @@ namespace NghiLe
 
         private void SetScale(double scale)
         {
+            bool hadLargeDigits = EnlargeDigits;
             config.Scale = WidgetSize.Clamp(scale);
             ResizeWidget(false);
             bool useCompact = !config.Horizontal && config.Scale <= WidgetSize.CompactScale;
-            if (useCompact != compact) ApplyFaceTypography(useCompact);
+            if (useCompact != compact || hadLargeDigits != EnlargeDigits) ApplyFaceTypography(useCompact);
             if (sizeOption != null) sizeOption.Value = config.Scale * 100;
         }
 
@@ -786,7 +828,11 @@ namespace NghiLe
             double dy = Height - size.Height * config.Scale;
             Width = size.Width * config.Scale;
             Height = size.Height * config.Scale;
-            foreach (var window in timerWindows.Values) window.UpdateDefaultCompactSize(DefaultTimerCompactSize());
+            if (timerWindows.Count != 0)
+            {
+                var compactSize = DefaultTimerCompactSize();
+                foreach (var window in timerWindows.Values) window.UpdateDefaultCompactSize(compactSize);
+            }
             if (keepCorner && (dx != 0 || dy != 0))
             {
                 Left += dx;
@@ -814,7 +860,7 @@ namespace NghiLe
         private void ApplyGlass()
         {
             glass.Background = config.MotionV2 ? Version2Glass() :
-                HolidayGlassPaint(currentPalette, config.Horizontal, config.Glass / 100.0);
+                HolidayGlassPaint(currentPalette, config.Horizontal, config.Glass / 100.0, brighten: true);
         }
 
         private sealed class HolidayPalette
@@ -857,7 +903,7 @@ namespace NghiLe
             }
         }
 
-        private static Brush HolidayGlassPaint(HolidayPalette palette, bool horizontal, double glass)
+        private static Brush HolidayGlassPaint(HolidayPalette palette, bool horizontal, double glass, bool brighten = false)
         {
             // The artwork glow and the reading-area tint follow separate axes across the glass.
             var fill = new LinearGradientBrush(Tint(palette.From, .37 + .63 * glass), Tint(palette.To, .78 + .22 * glass),
@@ -869,6 +915,13 @@ namespace NghiLe
                 horizontal ? new Size(.25, .56) : new Size(.52, .30), .57 * (.82 + .18 * glass));
             var shade = LacquerGlow(palette.Shade, horizontal ? new Point(.76, .28) : new Point(.78, .63),
                 horizontal ? new Size(.39, .72) : new Size(.56, .45), .38 * (.88 + .12 * glass));
+
+            if (brighten)
+            {
+                BrightenWidgetGradient(fill);
+                BrightenWidgetGradient(reflection);
+                BrightenWidgetGradient(shade);
+            }
 
             var area = new RectangleGeometry(new Rect(0, 0, 1, 1));
             var layers = new DrawingGroup();
@@ -908,6 +961,27 @@ namespace NghiLe
             return color;
         }
 
+        private const double WidgetPaintBrightness = 1.05;
+
+        private static Color BrightenWidgetColor(Color paint)
+        {
+            paint.R = BrightenWidgetChannel(paint.R);
+            paint.G = BrightenWidgetChannel(paint.G);
+            paint.B = BrightenWidgetChannel(paint.B);
+            return paint;
+        }
+
+        private static byte BrightenWidgetChannel(byte channel)
+        {
+            return (byte)Math.Min(255, Math.Round(channel * WidgetPaintBrightness, MidpointRounding.AwayFromZero));
+        }
+
+        private static void BrightenWidgetGradient(GradientBrush paint)
+        {
+            foreach (var stop in paint.GradientStops)
+                stop.Color = BrightenWidgetColor(stop.Color);
+        }
+
         // Viền ngoài kiểu kim loại: sáng ở góc trên trái, trầm ở giữa, sáng lại ở góc dưới phải.
         private static Brush LacquerFrame(HolidayPalette palette)
         {
@@ -915,6 +989,7 @@ namespace NghiLe
             var shade = PanelPage.Blend(palette.Accent, palette.Shade, .12);
             var brush = new LinearGradientBrush(gleam, Tint(shade, .98), new Point(0, 0), new Point(1, .48));
             brush.GradientStops.Insert(1, new GradientStop(Tint(palette.Accent, .76), .46));
+            BrightenWidgetGradient(brush);
             brush.Freeze();
             return brush;
         }
@@ -926,7 +1001,7 @@ namespace NghiLe
             var caption = ColorBrush(palette.Ink);
             var small = ColorBrush(palette.Accent);
             glass.BorderBrush = LacquerFrame(palette);
-            inlay.BorderBrush = new SolidColorBrush(Tint(palette.Accent, WidgetSize.InnerFrameOpacity));
+            inlay.BorderBrush = new SolidColorBrush(Tint(BrightenWidgetColor(palette.Accent), WidgetSize.InnerFrameOpacity));
             year.Foreground = caption;
             dayUnit.Foreground = small;
             dateStatus.Foreground = small;
@@ -1019,6 +1094,7 @@ namespace NghiLe
                 Grid.SetColumn(cell, i);
                 clock.Children.Add(cell);
             }
+            ApplySecondVisibility();
             face.Children.Add(clock);
             dateStatus.FontSize = 10;
             dateStatus.Margin = new Thickness(0, 6, 0, 0);
@@ -1088,6 +1164,12 @@ namespace NghiLe
             }
             RestoreOriginalFace();
             bool horizontal = config.Horizontal;
+            bool largeDigits = EnlargeDigits;
+            if (horizontal)
+            {
+                face.ColumnDefinitions[1].Width = new GridLength(largeDigits ? 98 : 94);
+                face.ColumnDefinitions[2].Width = new GridLength(largeDigits ? 10 : 12);
+            }
             pinnedBar.Margin = new Thickness(horizontal ? HorizontalArtworkWidth + 8 : 11, 0, 11, PinBarBottom);
             double bottomSpace = horizontal && PinsVisible ? PinBarHeight + 10 : 0;
             clock.Margin = new Thickness(0, 0, 0, bottomSpace);
@@ -1099,7 +1181,7 @@ namespace NghiLe
             face.VerticalAlignment = horizontal ? VerticalAlignment.Stretch : VerticalAlignment.Top;
             double artworkHeight = model ? HolidayDiorama.CountdownInset(compact) :
                 personal ? (compact ? 82 : 92) : (compact ? 44 : 51);
-            face.Margin = horizontal ? new Thickness(0, 0, 14, 0) : new Thickness(15, artworkHeight, 15, 0);
+            face.Margin = horizontal ? new Thickness(0, 0, largeDigits ? 9 : 14, 0) : new Thickness(15, artworkHeight, 15, 0);
             titleLabel.Height = horizontal || personalVertical ? 17 : compact ? 23 : 19;
             year.FontSize = horizontal ? 12 : personalVertical ? 13 : compact ? 17 : 14;
             double minTitleSize = horizontal ? 9.5 : compact ? 13 : 11;
@@ -1115,6 +1197,16 @@ namespace NghiLe
             dayCount.Margin = horizontal ? new Thickness(2, 0, 2, 0) : new Thickness(2, 1, 2, personalVertical || model ? 2 : 8);
             divider.Height = personalVertical || (model && !horizontal) ? 6 : 11;
             foreach (var number in time) number.FontSize = horizontal ? 23 : personalVertical ? 21 : 25;
+            if (largeDigits)
+            {
+                days.Height = horizontal ? 54 : personalVertical ? 77 : 94;
+                if (!horizontal)
+                {
+                    dayCount.Margin = new Thickness(2, 0, 2, 0);
+                    divider.Height = 4;
+                }
+                foreach (var number in time) number.FontSize = horizontal ? 27 : personalVertical ? 26 : 30;
+            }
             dateStatus.FontSize = personalVertical ? 9 : 10;
             dateStatus.Margin = new Thickness(0, model || personalVertical ? 3 : 6, 0, 0);
             dateStatus.Visibility = horizontal || compact ? Visibility.Collapsed : Visibility.Visible;
@@ -1127,6 +1219,16 @@ namespace NghiLe
                 if (personalVertical) face.Margin = new Thickness(15, compact ? 72 : 78, 15, 0);
                 if (!horizontal) divider.Height = 6;
                 foreach (var number in time) number.FontSize = personalVertical ? 19 : 20;
+                if (largeDigits)
+                {
+                    days.Height = horizontal ? 34 : personalVertical ? 64 : 69;
+                    if (!horizontal)
+                    {
+                        dayCount.Margin = new Thickness(2, 0, 2, 0);
+                        divider.Height = 4;
+                    }
+                    foreach (var number in time) number.FontSize = personalVertical ? 22 : 23;
+                }
                 dateStatus.Margin = new Thickness(0, 1, 0, 0);
             }
             if (unavailableStatus != null) year.Text = horizontal || compact ? unavailableStatus : ProductName;
@@ -1154,6 +1256,7 @@ namespace NghiLe
             else if (PersonalDate.IsTheme(displayedTheme))
                 days.FontSize = wideNumber ? 47 : compact ? 64 : 55;
             else days.FontSize = wideNumber ? 62 : compact ? 87 : 70;
+            if (EnlargeDigits && !config.MotionV2) days.FontSize += wideNumber ? 3 : 5;
             string symbol = displayedSeconds < 0 ? "NGÀY" : CountdownUnits.Symbol(config.CounterMode);
             if (displayedExtraDays > 0 && displayedSeconds > 0)
                 symbol += " · " + displayedExtraDays.ToString(CultureInfo.InvariantCulture) + " NGÀY";
@@ -1196,13 +1299,11 @@ namespace NghiLe
             int index = Array.FindIndex(choices, item => item.Id == current.Value.Id);
             int next = ((index + steps) % choices.Length + choices.Length) % choices.Length;
             var previousArtwork = holidayScene.CaptureBrowseArtwork();
-            config.DisplayedOccurrenceKey = choices[next].Key;
-            TickClock();
+            SelectWidgetOccasion(choices[next]);
             holidayScene.PlayBrowseTransition(previousArtwork, steps);
             if (previousArtwork != null && holidayScene.IsAnimating && !celebrating)
                 RevealLabel(titleLabel, holidayScene.BrowseDuration, 0, config.MotionV2 ? 0 : Math.Sign(steps) * 4, false,
                     HolidayScene.BrowseFramesPerSecond, config.MotionV2 ? .68 : .14);
-            ScheduleSave();
             return true;
         }
 
@@ -1302,7 +1403,7 @@ namespace NghiLe
             }
             SetClockNumber(0, clockNumbers[seconds / 3600 % 24], rollClock);
             SetClockNumber(1, clockNumbers[seconds / 60 % 60], rollClock);
-            SetClockNumber(2, clockNumbers[seconds % 60], rollClock);
+            SetClockNumber(2, clockNumbers[seconds % 60], rollClock && !config.HideSeconds);
             if (dateChanged)
                 dateStatus.Text = seconds == 0 ? (theme == HolidayTheme.LunarNewYear ? "Tết này đã đến" : "Hôm nay") :
                     day.ToString("dd/MM/yyyy") + " · Giờ Việt Nam";
@@ -1498,6 +1599,7 @@ namespace NghiLe
             };
             AddOptionRow(fields, layout, "Bố cục");
             AddSizeOption(fields);
+            AddSecondDisplayOption(fields);
             var glassControl = new DockPanel();
             var valueLabel = new TextBlock { Text = config.Glass + "%", FontSize = 13, Foreground = muted,
                 Width = 48, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -1727,6 +1829,7 @@ namespace NghiLe
 
         private void StartEdgeResize(WidgetEdge edge, Point screenPoint)
         {
+            if (config.PositionLocked) return;
             var source = PresentationSource.FromVisual(this);
             if (source == null || !CaptureMouse()) return;
             resizeEdge = edge;
@@ -1736,24 +1839,6 @@ namespace NghiLe
             resizeScale = config.Scale;
             save.Stop();
             SetResizeCursor(edge);
-        }
-
-        private void QueueResizeAt(Point screenPoint)
-        {
-            // Only the latest pointer position matters for the next rendered frame.
-            if (!pendingResizePoint.HasValue) CompositionTarget.Rendering += ResizeOnRender;
-            pendingResizePoint = screenPoint;
-        }
-
-        private void ResizeOnRender(object sender, EventArgs args) { ApplyPendingResize(); }
-
-        private void ApplyPendingResize()
-        {
-            if (!pendingResizePoint.HasValue) return;
-            var point = pendingResizePoint.Value;
-            pendingResizePoint = null;
-            CompositionTarget.Rendering -= ResizeOnRender;
-            ResizeAt(point);
         }
 
         private void ResizeAt(Point screenPoint)
@@ -1770,10 +1855,11 @@ namespace NghiLe
         private void EndEdgeResize()
         {
             if (!resizing) return;
-            ApplyPendingResize();
+            frameResize.Flush();
             resizeEdge = WidgetEdge.None;
             if (IsMouseCaptured) ReleaseMouseCapture();
-            SetResizeCursor(IsMouseOver ? WidgetSize.EdgeAt(Mouse.GetPosition(this), RenderSize) : WidgetEdge.None);
+            SetResizeCursor(!config.PositionLocked && IsMouseOver
+                ? WidgetSize.EdgeAt(Mouse.GetPosition(this), RenderSize) : WidgetEdge.None);
             if (IsVisible) PlaceOnScreen(true);
             Persist();
             ResetPetDelay();
@@ -1889,7 +1975,7 @@ namespace NghiLe
             OpenSettings(true);
         }
 
-        private void OpenSettings(bool upcoming, bool timer = false, bool showPetSettings = false)
+        private void OpenSettings(bool upcoming, bool timer = false, bool showPetSettings = false, bool showMonthCalendar = false)
         {
             if (IsCompanion) { OpenCompanionSettings(); return; }
             petDelay.Stop();
@@ -1919,7 +2005,8 @@ namespace NghiLe
             }
             var local = DateTimeOffset.UtcNow.ToOffset(HolidayCountdown.VietnamOffset);
             settingsWindow.ShowOccurrence(GetHoliday(local), local.Date, unavailableStatus);
-            settingsWindow.Open(upcoming, timer);
+            if (showMonthCalendar) settingsWindow.OpenMonthCalendar(local);
+            else settingsWindow.Open(upcoming, timer);
         }
 
         private bool SavePersonalDates(PersonalDate[] dates)
@@ -2573,10 +2660,12 @@ namespace NghiLe
             UpdateClock();
             SetScale(.81);
             if (dateStatus.Visibility != Visibility.Visible || days.FontSize != 70) return 32;
-            SetScale(WidgetSize.FromDrag(1, -80, -100));
+            SetScale(WidgetSize.FromDrag(1, -160, -200));
             UpdateLayout();
-            if (Math.Abs(ActualWidth - 120) > 1 || Math.Abs(ActualHeight - 150) > 1 ||
-                Math.Abs(glass.ActualWidth - 200) > 1) return 28;
+            if (Math.Abs(ActualWidth - 90) > 1 || Math.Abs(ActualHeight - 112.5) > 1 ||
+                Math.Abs(glass.ActualWidth - 200) > 1 || days.FontSize <= 87 || time[0].FontSize <= 25 ||
+                !holidayScene.IsAnimating || Math.Abs(clock.TranslatePoint(new Point(clock.ActualWidth / 2, 0), glass).X - 100) > 1)
+                return 28;
             SetScale(WidgetSize.FromDrag(.6, 500, 625));
             UpdateLayout();
             if (Math.Abs(ActualWidth - 360) > 1 || Math.Abs(ActualHeight - 450) > 1) return 29;
@@ -2624,7 +2713,8 @@ namespace NghiLe
             settingsWindow.UpdateLayout();
             if (optionsPage == null || !optionsPage.IsVisible || music.IsVisible) return 78;
             var size = (Slider)LogicalTreeHelper.FindLogicalNode(optionsPage, "WidgetScale");
-            if (size == null || size.Value != 60 || surface.Children.OfType<Button>().Any(button => Equals(button.Content, "↘"))) return 157;
+            if (size == null || size.Minimum != 45 || size.Value != 60 ||
+                surface.Children.OfType<Button>().Any(button => Equals(button.Content, "↘"))) return 157;
             size.Value = 95;
             UpdateLayout();
             if (Math.Abs(ActualWidth - 190) > 1 || Math.Abs(ActualHeight - 237.5) > 1 ||
@@ -2663,6 +2753,10 @@ namespace NghiLe
                 inlay.BorderBrush == null || inlay.Visibility != Visibility.Visible) return 175;
             if (settingsWindow != null || music != null || optionsPage != null || playlist != lastPlaylist ||
                 Math.Abs(ActualWidth - 216) > 1 || Math.Abs(ActualHeight - 50.4) > 1 || !holidayScene.IsAnimating) return 50;
+            SetScale(WidgetSize.ResizeScale(config.Scale, new Vector(-200, 0), WidgetEdge.Right, true));
+            UpdateLayout();
+            if (Math.Abs(ActualWidth - 162) > 1 || Math.Abs(ActualHeight - 37.8) > 1 ||
+                days.FontSize <= 46 || time[0].FontSize <= 23 || !holidayScene.IsAnimating) return 183;
             var horizontalScale = WidgetSize.FromDrag(.6, 144, 33.6, true);
             SetScale(horizontalScale);
             UpdateLayout();
@@ -2681,6 +2775,8 @@ namespace NghiLe
             if (browseResult != 0) return browseResult;
             int upcomingResult = CheckUpcomingPage();
             if (upcomingResult != 0) return upcomingResult;
+            int quickActionsResult = CheckWidgetQuickActions();
+            if (quickActionsResult != 0) return quickActionsResult;
             if (!CheckTimerWorkspace()) return 169;
             int stopwatchResult = CheckStopwatchWorkspace();
             if (stopwatchResult != 0) return stopwatchResult;
@@ -3025,7 +3121,7 @@ namespace NghiLe
             var list = WidgetProfile.Normalize(new[] { null, first, first.Copy(), new WidgetProfile(), second });
             return list.Length == 2 && list[0] == first && list[1] == second &&
                 first.Scale == 1.8 && !first.X.HasValue && !first.Y.HasValue &&
-                second.Scale == .6 && second.X == 14 && second.Y == 28 && second.Horizontal;
+                second.Scale == WidgetSize.MinimumScale && second.X == 14 && second.Y == 28 && second.Horizontal;
         }
 
         private static int SelfTest()

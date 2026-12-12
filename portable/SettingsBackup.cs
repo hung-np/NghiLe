@@ -246,6 +246,8 @@ namespace NghiLe
             }
             showPetItem.Enabled = showBothItem.Enabled = config.PetEnabled;
             Topmost = config.AlwaysOnTop;
+            SetResizeCursor(WidgetEdge.None);
+            ApplySecondVisibility();
             ApplyOrientation();
             UpdateClock();
             ApplyHolidayTheme(displayedTheme);

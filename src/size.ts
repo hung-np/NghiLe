@@ -3,7 +3,7 @@ export const widgetHeight = 250;
 export const isCompact = (width: number) => width <= 160;
 
 export function dimensions(requestedWidth: number) {
-  const width = Math.max(120, Math.min(360, requestedWidth));
+  const width = Math.max(90, Math.min(360, requestedWidth));
   return { width, height: width * widgetHeight / widgetWidth };
 }
 

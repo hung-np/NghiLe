@@ -17,6 +17,8 @@ namespace NghiLe
         public string OccasionId { get; set; }
         public double Scale { get; set; }
         public bool Horizontal { get; set; }
+        public bool PositionLocked { get; set; }
+        public bool HideSeconds { get; set; }
         public double? X { get; set; }
         public double? Y { get; set; }
         public bool Hidden { get; set; }
@@ -74,6 +76,8 @@ namespace NghiLe
         {
             var value = config.Copy();
             value.Horizontal = item.Horizontal;
+            value.PositionLocked = item.PositionLocked;
+            value.HideSeconds = item.HideSeconds;
             value.Scale = item.Scale;
             value.X = item.X;
             value.Y = item.Y;
@@ -232,6 +236,8 @@ namespace NghiLe
         {
             if (!ready) return;
             profile.Horizontal = config.Horizontal;
+            profile.PositionLocked = config.PositionLocked;
+            profile.HideSeconds = config.HideSeconds;
             profile.Scale = config.Scale;
             profile.X = Left;
             profile.Y = Top;
@@ -288,6 +294,16 @@ namespace NghiLe
             refreshingCompanionPicker = false;
         }
 
+        private void SelectCompanionOccasion(string id)
+        {
+            if (profile.OccasionId == id) return;
+            var previous = profile.OccasionId;
+            profile.OccasionId = id;
+            if (!Persist()) profile.OccasionId = previous;
+            SyncFromHost();
+            if (companionOccasionPicker != null) FillOccasionPicker();
+        }
+
         private void OpenCompanionSettings()
         {
             if (companionSettings != null) { companionSettings.Activate(); return; }
@@ -309,15 +325,7 @@ namespace NghiLe
             companionOccasionPicker.SelectionChanged += (s, e) =>
             {
                 if (refreshingCompanionPicker || companionOccasionPicker.SelectedItem == null) return;
-                var previous = profile.OccasionId;
-                profile.OccasionId = ((ComboBoxItem)companionOccasionPicker.SelectedItem).Tag as string;
-                if (!Persist())
-                {
-                    profile.OccasionId = previous;
-                    FillOccasionPicker();
-                    return;
-                }
-                SyncFromHost();
+                SelectCompanionOccasion(((ComboBoxItem)companionOccasionPicker.SelectedItem).Tag as string);
             };
             AddOptionRow(fields, companionOccasionPicker, "Dịp đếm ngược");
 
@@ -335,6 +343,7 @@ namespace NghiLe
             AutomationProperties.SetName(layout, "Bố cục widget");
             AddOptionRow(fields, layout, "Bố cục");
             AddSizeOption(fields);
+            AddSecondDisplayOption(fields);
 
             var actions = new DockPanel { LastChildFill = false, Margin = new Thickness(12, 16, 12, 0) };
             var done = new Button { Content = "Xong", MinHeight = 32, MinWidth = 85, FontSize = 13,
